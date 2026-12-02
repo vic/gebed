@@ -1,7 +1,15 @@
 name: Release binaries
+# Runs when a release is published (a draft fires nothing until then), or by
+# hand from the Actions tab for a tag whose release already exists.
 on:
   release:
-    types: [created]
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and upload to, for example v0.2.0"
+        required: true
+        type: string
 jobs:
   build:
     strategy:
@@ -12,8 +20,12 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
@@ -21,20 +33,17 @@ jobs:
         run: go test -count=1 -timeout 60s ./...
       - name: Build a static binary
         env:
-          VERSION: ${{ github.event.release.tag_name }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: |
-          name=gebed-${VERSION#v}-${GOOS}-${GOARCH}
+          name=gebed-${TAG#v}-${GOOS}-${GOARCH}
           mkdir -p release
           go build -trimpath -ldflags "-s -w" -o release/gebed ./cmd/gebed
           tar -C release -czf "release/$name.tar.gz" gebed
           (cd release && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-      - uses: softprops/action-gh-release@v3
-        with:
-          files: |
-            release/*.tar.gz
-            release/*.sha256
+      # --clobber replaces assets of the same name, so a manual run can redo a release
+      - name: Upload to the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" release/*.tar.gz release/*.sha256 --clobber
