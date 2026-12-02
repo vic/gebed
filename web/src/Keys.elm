@@ -8,8 +8,10 @@ module Keys exposing
     , barHints
     , hints
     , keyName
+    , leaves
     , press
     , viewName
+    , views
     )
 
 import Scroll exposing (Place(..))
@@ -31,6 +33,8 @@ type View
     | MetricsView
     | TokensView
     | RingsView
+    | ChatView
+    | LanesView
 
 
 type Dir
@@ -82,6 +86,9 @@ type Action
     | SetPriority Int
     | Reopen
     | Target
+    | OpenPalette
+    | OpenSettings
+    | OpenNotes
 
 
 type Entry
@@ -145,6 +152,8 @@ root =
     , leaf "a" "ask implementer" (Compose Ask)
     , leaf "n" "new bead" (Compose NewBead)
     , leaf "?" "help" Help
+    , leaf ":" "command palette (also Ctrl+k)" OpenPalette
+    , leaf "N" "notifications" OpenNotes
     , group "g" "go" [ leaf "g" "top" Top, leaf "t" "next view" (ViewStep 1), leaf "T" "previous view" (ViewStep -1) ]
     , group " "
         "leader"
@@ -163,6 +172,8 @@ root =
             , leaf "d" "agent metrics" (Show MetricsView)
             , leaf "$" "tokenomics" (Show TokensView)
             , leaf "p" "plan rings" (Show RingsView)
+            , leaf "c" "chat: discussions of all agents" (Show ChatView)
+            , leaf "a" "lanes: live agent runs" (Show LanesView)
             ]
         , group "e"
             "edit"
@@ -191,6 +202,8 @@ root =
             , leaf "r" "remove repo (type its name)" (Compose RemoveRepo)
             ]
         , leaf "t" "theme (fuzzy, live)" PickTheme
+        , leaf "," "settings" OpenSettings
+        , leaf "n" "notifications" OpenNotes
         , leaf "r" "reload" Reload
         , leaf "Backspace" "ALL keys" ShowAllKeys
         , leaf "S" "Sponsor <3 (opens in a new tab)" Sponsor
@@ -326,6 +339,12 @@ viewName v =
         RingsView ->
             "RINGS"
 
+        ChatView ->
+            "CHAT"
+
+        LanesView ->
+            "LANES"
+
 
 {-| The always-visible hints of the status bar: the keys that matter in this view.
 -}
@@ -375,22 +394,42 @@ barHints v =
         RingsView ->
             [ ( "click", "select" ), ( "SPC v p", "rings" ) ] ++ common
 
+        ChatView ->
+            [ ( "click", "select bead" ), ( "SPC v c", "chat" ) ] ++ common
+
+        LanesView ->
+            [ ( "click", "go to bead" ), ( "SPC v a", "lanes" ) ] ++ common
+
 
 {-| Every key sequence that does something from normal mode, with what it does:
 the whole table walked to its leaves. A test presses each one to keep the list honest.
 -}
 allKeys : List ( List String, String )
 allKeys =
+    List.map (\( path, label, _ ) -> ( path, label )) leaves
+
+
+{-| The same walk with the action each sequence runs: the command palette's table.
+-}
+leaves : List ( List String, String, Action )
+leaves =
     walk [] root
 
 
-walk : List String -> List Binding -> List ( List String, String )
+{-| Every view, in the order of the tab bar.
+-}
+views : List View
+views =
+    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, RingsView, FlowView, MetricsView, TokensView, MatrixView, ChatView, LanesView ]
+
+
+walk : List String -> List Binding -> List ( List String, String, Action )
 walk path bindings =
     List.concatMap
         (\b ->
             case b.entry of
-                Do _ ->
-                    [ ( path ++ [ b.key ], b.label ) ]
+                Do a ->
+                    [ ( path ++ [ b.key ], b.label, a ) ]
 
                 Prefix next ->
                     walk (path ++ [ b.key ]) next

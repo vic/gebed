@@ -34,6 +34,7 @@ type api struct {
 	snaps  snapshots
 	write  sync.Mutex
 	runs   *runs.Book
+	live   live
 }
 
 type repoJSON struct {

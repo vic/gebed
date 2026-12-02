@@ -149,6 +149,7 @@ func (a *api) applyEdits(w http.ResponseWriter, r *http.Request, s *store.CLI, i
 			}
 		}
 	}
+	a.remember(r, r.PathValue("name"), id)
 	reply(w, http.StatusOK, struct {
 		ID        string         `json:"id"`
 		Delivered []deliveryJSON `json:"delivered"`

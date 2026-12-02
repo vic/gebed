@@ -41,6 +41,8 @@ Read:
 | `gebed_list_beads` | Every bead of a repo, closed ones included |
 | `gebed_get_bead` | One bead with its dependencies |
 | `gebed_comments` | The discussion of a bead, oldest first |
+| `gebed_events` | What changed lately in every repo, from any server, agent or person. Pass the last `seq` as `since` to get only what is new |
+| `gebed_discussions` | Every comment of a repo, newest first, with its bead and @mentions |
 | `gebed_edges` | Dependency edges of a repo, cross-repo links included |
 | `gebed_links` | Every cross-repo link, each end resolved to title and status |
 | `gebed_sessions` | Live agent sessions that can receive a mention |
@@ -48,6 +50,7 @@ Read:
 | `gebed_metrics` | Flow metrics of a repo from beads and reports |
 | `gebed_audit` | Structural problems of the ring DAG of a repo (see Rings). Empty list = clean |
 | `gebed_tokens` | Token spend: by kind, model, effort, day, bead and epic; tokens per point; waste on failed or retried work |
+| `gebed_lanes` | Agent runs live now in every repo and the last ones that ended: bead, agent, model, effort, time so far, tokens, ETA; whether a run went silent or died with its session |
 | `gebed_board` | A board as the UI shows it: kanban by stage, roadmap, waves, matrix; each column says how to move a bead into it |
 | `gebed_unblock` | What gates the open work: each open bead that waits on or holds up another, its `step` and how many beads it `frees`, and the `critical` path. With `id`: what unlocks that bead (see Unblock) |
 | `gebed_search` | Find beads in every repo by id, title, text, comments, labels, epic and dates. `mode`: `fuzzy` (letters in order) or `exact` (every word as written) |
@@ -230,6 +233,8 @@ When you hand a bead to a subagent, put `bead:<repo>/<id>` in what you send it: 
 
 The gebed plugin installs hooks that see that token. gebed then writes one `run:` comment on the bead with what the harness measured: agent id, model, effort, start, end, duration, tool calls and tokens. Claude Code gives all of them. Antigravity gives the start and the model only. Gemini CLI has no hooks for this yet.
 
+gebed writes a run: comment when the agent starts and another when it ends, so every gebed server shows live lanes; when the parent session ends first, the run is marked died.
+
 The hooks measure the run; they cannot judge it. The agent still sends `gebed_report` with its outcome, attempts, tests, confidence and findings, and the planner keeps the expected size on the bead (`weight:N`, `gebed_set_schedule`). gebed compares them.
 
 Without the hooks (another harness, or the plugin is not installed), the agent marks its own start: status `in_progress` and itself as assignee (`gebed_set_assignee`). Its `gebed_report` marks the end.
@@ -248,6 +253,37 @@ Without the hooks (another harness, or the plugin is not installed), the agent m
 - Write one question per comment. Say what you need and by when it matters.
 - Name the bead and the repo in the text. The agent may not have your context.
 - Never put secrets in a comment. Comments are stored in the repo.
+
+## Roles: who updates what
+
+gebed is the place where agents and people talk. Any agent harness with the gebed MCP tools takes part: Claude Code, Gemini CLI, Antigravity or another one. Many agents, many gebed servers and many browser tabs work on the same repos at once, so the beads and their comments are the only shared truth. Never keep state in your own memory that another agent needs: put it in a bead or a comment.
+
+The person watches the browser. Every change you make (a move, a new need, a stage, a comment) shows up there as a notification, so make each change mean something and say why in a comment.
+
+**Orchestrator** (the agent that plans and hands out work):
+
+- Owns the plan: rings, goals, needs, waves (`wave:N` with `gebed_set_label_value`) and the root epic's `Status:` comment.
+- Before each wave reads `gebed_unblock`, `gebed_lanes`, `gebed_metrics` and `gebed_tokens`, then hands out the ready beads that free the most.
+- Moves beads between stages with `gebed_set_stage` (ready, active, verifying, verified, done, blocked, parked) and runs `gebed_audit` after every plan change.
+- Reads `gebed_events` with the last `seq` it saw, to react to what workers did, and `gebed_discussions` to answer questions.
+- Gives each worker `bead:<repo>/<id>` in its spawn description, so its run shows in LANES.
+
+**Planner and designer**:
+
+- Split goals into tasks with needs and `Files:`, add weights (`weight:N`), and write the design in the bead description, not in a side file.
+- Ask the orchestrator or another agent with `@name` in a comment on the bead the question is about.
+
+**Implementer**:
+
+- At start: `gebed_set_stage` active (or rely on the run hook) and read the bead's comments.
+- While working: one comment per decision or problem; `@name` the agent that must act.
+- At the end: `gebed_report` with what you measured, then `gebed_set_stage` verifying and `@` the auditor.
+
+**Auditor**:
+
+- Checks the evidence in the report and the code. Passes with `gebed_set_stage` verified, or sends it back with `gebed_set_stage` active and a comment that says what is missing.
+
+**Everyone**: when you are blocked, `gebed_set_stage` blocked and a comment that says what you wait for and who can unblock it. A mention reaches a live session at once; an agent of another harness reads it with `gebed_discussions` or `gebed_comments`, so check them at every step.
 
 ## Reporting: measure everything, say what you find
 

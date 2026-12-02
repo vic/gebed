@@ -14,6 +14,7 @@ type entry struct {
 	linked   bool // the spawn call is tied to an agent id
 	waitStop bool
 	stopped  bool
+	begun    bool // the start comment was announced
 	seen     time.Time
 }
 
@@ -37,6 +38,12 @@ func merge(r *Run, e Event) {
 	}
 	if e.Agent != "" {
 		r.Agent = e.Agent
+	}
+	if e.Session != "" {
+		r.Session = e.Session
+	}
+	if e.Key != "" {
+		r.Key = e.Key
 	}
 	if e.Harness != "" {
 		r.Harness = e.Harness
@@ -76,6 +83,16 @@ func (x *entry) done() bool {
 
 // Add records e and returns the run it finishes, if any.
 func (b *Book) Add(e Event) (Run, bool) {
+	_, end := b.Step(e)
+	if end == nil {
+		return Run{}, false
+	}
+	return *end, true
+}
+
+// Step records e and returns the run it starts (the first time its start and
+// bead are known, unless this same event finishes it) and the run it finishes.
+func (b *Book) Step(e Event) (begun, ended *Run) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.prune(e.At)
@@ -84,7 +101,7 @@ func (b *Book) Add(e Event) (Run, bool) {
 		k, ok := b.byAgent[e.Agent]
 		if !ok {
 			b.early[e.Agent] = e
-			return Run{}, false
+			return nil, nil
 		}
 		key = k
 	}
@@ -103,11 +120,17 @@ func (b *Book) Add(e Event) (Run, bool) {
 		}
 	}
 	if !x.done() {
-		return Run{}, false
+		if x.run.Bead != "" && x.run.Start && !x.begun {
+			x.begun = true
+			r := x.run
+			return &r, nil
+		}
+		return nil, nil
 	}
 	delete(b.byKey, key)
 	delete(b.byAgent, x.run.Agent)
-	return x.run, true
+	r := x.run
+	return nil, &r
 }
 
 func (b *Book) prune(now time.Time) {

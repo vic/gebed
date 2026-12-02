@@ -333,17 +333,58 @@ ul { list-style: none; margin: 0; padding: 0; }
 .aging { display: flex; flex-direction: column; gap: 4px; }
 .agerow { display: grid; grid-template-columns: 90px 1fr 70px; gap: 10px; font-size: 12px; }
 .late { color: var(--base08); }
+/* notifications, settings, palette, chat, lanes */
+.bell { flex: none; cursor: pointer; color: var(--base0A); }
+.toasts { position: fixed; right: 1em; top: 40px; width: 26em; display: flex; flex-direction: column; gap: 6px; z-index: 45; }
+.toast { background: var(--base01); border-left: 3px solid var(--base0D); border-radius: 4px; padding: .5em .8em; cursor: pointer; box-shadow: 0 4px 16px color-mix(in srgb, var(--shade) 60%, transparent); }
+.toast .chip, .note .chip { color: var(--base0E); }
+.drawer { position: fixed; right: 0; top: 30px; bottom: 0; width: 30em; background: var(--base01); border-left: 1px solid var(--base03); padding: 10px 14px; overflow: auto; z-index: 40; }
+.note { padding: 6px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.note:hover { background: var(--sel); }
+.palrow { grid-template-columns: 1fr auto; }
+.setrow { grid-template-columns: 40px 1fr auto; }
+.setrow input { width: 8em; font-size: 13px; padding: 2px 6px; }
+.chat, .lanes { padding: 10px 14px; }
+.chatmsg { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.chathead { cursor: pointer; }
+.chattext { white-space: pre-wrap; padding-left: 1em; }
+.mention { color: var(--base0D); background: color-mix(in srgb, var(--base0D) 18%, transparent); border-radius: 3px; }
+.ac0 { color: var(--base08); } .ac1 { color: var(--base09); } .ac2 { color: var(--base0A); } .ac3 { color: var(--base0B); }
+.ac4 { color: var(--base0C); } .ac5 { color: var(--base0D); } .ac6 { color: var(--base0E); } .ac7 { color: var(--base0F); }
+.lanerow { display: grid; grid-template-columns: 24px 10em 12em 1fr 6em 8em 10em; gap: 10px; padding: 5px 8px; align-items: center; cursor: pointer; border-radius: 4px; }
+.lanerow:hover { background: var(--sel); }
+.lanehead { color: var(--base04); font-size: 11px; cursor: default; }
+.lanehead:hover { background: none; }
+.lanes .recent { margin-top: 18px; }
+.ldot.st-running { color: var(--base0B); } .ldot.st-silent { color: var(--base0A); } .ldot.st-died { color: var(--base08); } .ldot.st-done { color: var(--base04); }
+.etabar { display: block; height: 8px; border-radius: 4px; background: var(--pill); overflow: hidden; }
+.etafill { display: block; height: 100%; background: var(--base0D); }
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="app.js"></script>
 <script>
-const app = Elm.Main.init({ node: document.getElementById("app") });
+let saved = null;
+try { saved = localStorage.getItem("gebed-settings"); } catch (e) {}
+const app = Elm.Main.init({ node: document.getElementById("app"), flags: saved });
 // the only link the app may open: the sponsor page
 app.ports.openUrl.subscribe((u) => {
   if (typeof u === "string" && u.startsWith("https://github.com/sponsors/")) window.open(u, "_blank", "noopener,noreferrer");
 });
+app.ports.saveSettings.subscribe((s) => {
+  try { localStorage.setItem("gebed-settings", s); } catch (e) {}
+});
+app.ports.askNotify.subscribe(() => {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission();
+});
+app.ports.notify.subscribe((n) => {
+  if (!("Notification" in window)) return;
+  const show = () => { if (Notification.permission === "granted") new Notification(n.title, { body: n.body }); };
+  if (Notification.permission === "default") Notification.requestPermission().then(show); else show();
+});
+// Ctrl+k belongs to the command palette, not the browser
+document.addEventListener("keydown", (e) => { if (e.ctrlKey && e.key === "k") e.preventDefault(); });
 </script>
 </body>
 </html>

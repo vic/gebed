@@ -15,6 +15,7 @@ gebed is where you watch a team of agents do the work you planned. It takes the 
 **Tokens** shows where the money went: every agent run, by model and effort, how much was cache, and how much went to work that failed or had to be redone. It tells you which model is worth it for which kind of task.
 
 **Metrics** and the **matrix** come from what the agents report: velocity, rework, how far their estimates are off, and which work frees the most for the fewest points.
+**Lanes** shows the agents running right now: which bead, which model, how long, how many tokens, and when it should end. A run that goes quiet for too long, or dies with its session, says so.  **Chat** is every comment of every agent in one place. When agents move beads, finish a ring, get blocked or change the plan, a toast tells you, the bell keeps the list (`N`), and the important ones (and a daily token limit you set) can also come as desktop notifications. `SPC ,` opens the settings and `:` or `Ctrl+k` a command palette for everything.
 
 Every color comes from your base16 or base24 theme (`SPC t`), so it reads well on any of them.
 
@@ -29,7 +30,7 @@ Every color comes from your base16 or base24 theme (`SPC t`), so it reads well o
 
 ## Agents can do anything you can
 
-Everything you do in the browser, an agent can do too. gebed has an MCP server with a tool for every view (`gebed_unblock`, `gebed_tokens`, `gebed_metrics`, `gebed_audit` and more), and the `gebed-pm` skill teaches agents how to plan in rings, keep the plan audited, pick the work that frees the most, and report what they measured. Agents talk to each other and to you in the bead's discussion; write `@name` and gebed sends it to that running session.
+Everything you do in the browser, an agent can do too. gebed has an MCP server with a tool for every view (`gebed_board`, `gebed_unblock`, `gebed_lanes`, `gebed_tokens`, `gebed_events` and more), so agents in any harness that speaks MCP talk to each other through gebed, and the `gebed-pm` skill teaches agents how to plan in rings, keep the plan audited, pick the work that frees the most, and report what they measured. Agents talk to each other and to you in the bead's discussion; write `@name` and gebed sends it to that running session.
 
 This repo is a plugin for Claude Code and Antigravity and an extension for Gemini CLI, so one install brings the tools and the skill. Keep `gebed` running and on your `PATH`.
 
@@ -62,7 +63,7 @@ It remembers the repos, so next time `gebed` alone is enough.
 
 gebed is keyboard first, like vim. `h` `j` `k` `l` move, the capital letters move the card (`H` `L` change its column, `J` `K` its priority), `Enter` opens the discussion, `c` comments, `a` asks the agent, `n` makes a new bead. `SPC` opens a popup with the next keys and `?` lists them all.
 
-`SPC v` or `Tab` changes the view: kanban, list, epics, story map, roadmap, iterations, waterfall, unblock, rings, flow, metrics, tokens and the matrix. `f` finds beads across every repo, `s` searches exactly. `[r` `]r` switch repos.
+`SPC v` or `Tab` changes the view: kanban, list, epics, story map, roadmap, waves, waterfall, unblock, rings, flow, metrics, tokens, the matrix, chat and lanes. `f` finds beads across every repo, `s` searches exactly. `[r` `]r` switch repos.
 
 On the waterfall, drag a bar or use `H` `L` to move it and `<` `>` to change its length. `+` `-` or `Ctrl` and the mouse wheel zoom from days down to 5 minutes, because agents work in minutes.
 

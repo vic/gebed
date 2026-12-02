@@ -7,6 +7,7 @@ import Browser.Dom as Dom
 import Browser.Events
 import Calendar
 import Charts
+import Chat
 import Dict
 import Html exposing (Html, div, li, node, span, text, textarea, ul)
 import Html.Attributes as A exposing (class, classList)
@@ -15,13 +16,17 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Keys exposing (Action(..), ComposeKind(..), Dir(..), Outcome(..), View(..))
+import Lanes
 import Layout
 import Metrics exposing (Metrics)
 import Nav
+import Notes
+import Palette
 import Rings
 import Schedule
 import Scroll exposing (Place(..))
 import Set
+import Settings exposing (Settings)
 import Stats
 import Svg
 import Svg.Attributes as SA
@@ -40,6 +45,21 @@ import Widgets exposing (chips, dueText, prioBadge, statusClass)
 link, so no other text can make it open anything.
 -}
 port openUrl : String -> Cmd msg
+
+
+{-| The page stores the settings JSON in localStorage.
+-}
+port saveSettings : String -> Cmd msg
+
+
+{-| The page shows a desktop notification, asking for permission first if needed.
+-}
+port notify : { title : String, body : String } -> Cmd msg
+
+
+{-| The page asks the browser for permission to notify.
+-}
+port askNotify : () -> Cmd msg
 
 
 sponsorUrl : String
@@ -103,6 +123,32 @@ type alias Model =
     , hover : Maybe String
     , ringFilter : List String
     , phaseFilter : List String
+    , settings : Settings
+    , settingsSel : Maybe Int
+    , notes : List Notes.Event
+    , unread : Int
+    , seq : Int
+    , seeded : Bool
+    , notesOpen : Bool
+    , toasts : List Toast
+    , palette : Maybe PaletteState
+    , chat : Loaded (List Chat.Message)
+    , lanes : Loaded Lanes.Lanes
+    , dayTokens : Maybe Int
+    }
+
+
+{-| age counts the seconds a toast has been up.
+-}
+type alias Toast =
+    { event : Notes.Event
+    , age : Int
+    }
+
+
+type alias PaletteState =
+    { query : String
+    , sel : Int
     }
 
 
@@ -188,13 +234,30 @@ type Msg
     | Wheel Float
     | ThemeCancel
     | NoOp
+    | Do Action
+    | GotoBead String String
+    | GotEvents (Result Http.Error Notes.Feed)
+    | ToastTick Time.Posix
+    | TokenTick Time.Posix
+    | GotDayTokens String (Result Http.Error Tokens.Tokens)
+    | GotChat String (Result Http.Error (List Chat.Message))
+    | GotLanes (Result Http.Error Lanes.Lanes)
+    | SettingToggle Int
+    | SettingsClose
+    | SetTokenLimit String
+    | PaletteInput String
+    | PaletteMove Int
+    | PaletteEnter
+    | PalettePick Int
+    | PaletteClose
+    | CtrlK
 
 
-main : Program () Model Msg
+main : Program D.Value Model Msg
 main =
     Browser.element
         { init =
-            \_ ->
+            \flags ->
                 ( { repos = Loading
                   , current = Nothing
                   , beads = Loading
@@ -230,6 +293,18 @@ main =
                   , hover = Nothing
                   , ringFilter = []
                   , phaseFilter = []
+                  , settings = D.decodeValue D.string flags |> Result.map Settings.decode |> Result.withDefault Settings.default
+                  , settingsSel = Nothing
+                  , notes = []
+                  , unread = 0
+                  , seq = 0
+                  , seeded = False
+                  , notesOpen = False
+                  , toasts = []
+                  , palette = Nothing
+                  , chat = Loading
+                  , lanes = Loading
+                  , dayTokens = Nothing
                   }
                 , Cmd.batch [ getRepos, getThemes, getClock ]
                 )
@@ -239,8 +314,21 @@ main =
             \model ->
                 Sub.batch
                     ([ Browser.Events.onKeyDown keyDecoder
+                     , Browser.Events.onKeyDown ctrlK
                      , Time.every 2000 Tick
                      ]
+                        ++ (if List.isEmpty model.toasts then
+                                []
+
+                            else
+                                [ Time.every 1000 ToastTick ]
+                           )
+                        ++ (if model.settings.tokenLimit > 0 then
+                                [ Time.every 60000 TokenTick ]
+
+                            else
+                                []
+                           )
                         ++ (if model.drag /= Nothing then
                                 [ Browser.Events.onMouseMove (D.map DragMove (D.field "pageX" D.float))
                                 , Browser.Events.onMouseUp (D.succeed DragEnd)
@@ -279,6 +367,22 @@ keyDecoder =
 
                     Nothing ->
                         D.fail "not a navigation key"
+            )
+
+
+{-| Ctrl+k opens the command palette from anywhere; the page's own script stops
+the browser from taking it.
+-}
+ctrlK : D.Decoder Msg
+ctrlK =
+    D.map2 Tuple.pair (D.field "key" D.string) (D.field "ctrlKey" D.bool)
+        |> D.andThen
+            (\( k, ctrl ) ->
+                if ctrl && k == "k" then
+                    D.succeed CtrlK
+
+                else
+                    D.fail "not ctrl+k"
             )
 
 
@@ -553,6 +657,12 @@ refresh model =
                         else
                             []
                        )
+                    ++ (if model.view == ChatView then
+                            [ getChat name ]
+
+                        else
+                            []
+                       )
                 )
 
 
@@ -565,6 +675,126 @@ update msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none )
+
+        Do a ->
+            run a model
+
+        CtrlK ->
+            run OpenPalette model
+
+        GotoBead repo id ->
+            openHit { repo = repo, id = id, title = "", status = "", field = "", snippet = "" } { model | notesOpen = False, finder = Nothing }
+
+        GotEvents (Err _) ->
+            ( model, Cmd.none )
+
+        GotEvents (Ok feed) ->
+            if model.seeded then
+                absorb (List.filter (\e -> e.seq > model.seq) feed.events) { model | seq = feed.seq }
+
+            else
+                -- the first answer only sets the baseline: no toasts for what happened before
+                ( { model | seeded = True, seq = feed.seq }, Cmd.none )
+
+        ToastTick _ ->
+            ( { model | toasts = model.toasts |> List.map (\t -> { t | age = t.age + 1 }) |> List.filter (\t -> t.age < 6) }, Cmd.none )
+
+        TokenTick _ ->
+            ( model
+            , case model.current of
+                Just name ->
+                    getDayTokens name
+
+                Nothing ->
+                    Cmd.none
+            )
+
+        GotDayTokens name (Ok t) ->
+            if model.current /= Just name then
+                ( model, Cmd.none )
+
+            else
+                let
+                    total =
+                        t.byDay |> List.filter (\d -> d.day == Calendar.toIso model.today) |> List.map .tokens |> List.sum
+
+                    note =
+                        "Tokens today: " ++ String.fromInt total ++ " of limit " ++ String.fromInt model.settings.tokenLimit
+
+                    hit =
+                        Notes.crossed model.settings.tokenLimit model.dayTokens total
+
+                    toast =
+                        { event = { seq = 0, at = "", repo = name, bead = "", title = "", kind = "tokens", text = note, actor = "", important = True }, age = 0 }
+                in
+                ( { model
+                    | dayTokens = Just total
+                    , toasts =
+                        if hit && model.settings.toasts then
+                            List.take 4 (toast :: model.toasts)
+
+                        else
+                            model.toasts
+                  }
+                , if hit && model.settings.desktop then
+                    notify { title = "Tokens today", body = note }
+
+                  else
+                    Cmd.none
+                )
+
+        GotDayTokens _ (Err _) ->
+            ( model, Cmd.none )
+
+        GotChat name result ->
+            if model.current == Just name then
+                ( { model | chat = toLoaded404 result }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotLanes result ->
+            ( { model | lanes = toLoaded404 result }, Cmd.none )
+
+        SettingToggle i ->
+            toggleRow i model
+
+        SettingsClose ->
+            ( { model | settingsSel = Nothing }, Cmd.none )
+
+        SetTokenLimit s ->
+            let
+                st =
+                    model.settings
+            in
+            setSettings { st | tokenLimit = String.toInt s |> Maybe.withDefault 0 |> max 0 } model
+
+        PaletteInput q ->
+            ( { model | palette = Maybe.map (\p -> { p | query = q, sel = 0 }) model.palette }, showIn "pal-hits" 0 False "pal-sel" )
+
+        PaletteMove d ->
+            ( { model | palette = Maybe.map (\p -> { p | sel = clampInt 0 (List.length (paletteHits model p) - 1) (p.sel + d) }) model.palette }
+            , showIn "pal-hits" 0 False "pal-sel"
+            )
+
+        PaletteEnter ->
+            case model.palette of
+                Just p ->
+                    runEntry (List.head (List.drop p.sel (paletteHits model p))) model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PalettePick i ->
+            case model.palette of
+                Just p ->
+                    runEntry (List.head (List.drop i (paletteHits model p))) model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PaletteClose ->
+            ( { model | palette = Nothing }, Cmd.none )
 
         FinderInput q ->
             case model.finder of
@@ -820,8 +1050,17 @@ update msg model =
             ( { model | flash = Just ("audit: " ++ httpError e) }, Cmd.none )
 
         Pick name ->
-            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], gating = Layout.empty, boards = Dict.empty, tokens = Nothing, target = Nothing, ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
-            , Cmd.batch (getBeads name :: getBoards name)
+            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], gating = Layout.empty, boards = Dict.empty, tokens = Nothing, target = Nothing, ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing, dayTokens = Nothing, chat = Loading }
+            , Cmd.batch
+                (getBeads name
+                    :: getBoards name
+                    ++ (if model.view == ChatView then
+                            [ getChat name ]
+
+                        else
+                            []
+                       )
+                )
             )
 
         GotBeads name result ->
@@ -849,12 +1088,27 @@ update msg model =
             ( withDetail id (\d -> { d | comments = toLoaded result }) model, Cmd.none )
 
         Tick _ ->
-            case model.current of
-                Just name ->
-                    ( model, Cmd.batch [ getVersion name, getClock ] )
+            ( model
+            , Cmd.batch
+                [ case model.current of
+                    Just name ->
+                        getVersion name
 
-                Nothing ->
-                    ( model, getClock )
+                    Nothing ->
+                        Cmd.none
+                , getClock
+                , if model.settings.poll then
+                    getEvents model.seq
+
+                  else
+                    Cmd.none
+                , if model.view == LanesView then
+                    getLanes
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         GotVersion name (Ok v) ->
             if model.current /= Just name || model.version == Just v then
@@ -878,7 +1132,10 @@ update msg model =
             ( model, Cmd.none )
 
         Key k ->
-            if model.allKeys then
+            if model.settingsSel /= Nothing then
+                settingsKey k model
+
+            else if model.allKeys then
                 -- the list of all keys is open: Esc or q closes it, other keys do nothing
                 ( if k == "Escape" || k == "q" || k == "Backspace" then
                     { model | allKeys = False }
@@ -895,7 +1152,7 @@ update msg model =
 
                     Cancel ->
                         if List.isEmpty model.pending && not model.help then
-                            ( { model | detail = Nothing, flash = Nothing }, Cmd.none )
+                            ( { model | detail = Nothing, flash = Nothing, notesOpen = model.notesOpen && k /= "Escape" }, Cmd.none )
 
                         else
                             ( { model | pending = [], help = False }, Cmd.none )
@@ -993,6 +1250,139 @@ update msg model =
 
         OpDone (Err e) ->
             ( { model | flash = Just ("rejected: " ++ e) }, Cmd.none )
+
+
+{-| New events from the server: a toast and a desktop alert where the settings say so.
+-}
+absorb : List Notes.Event -> Model -> ( Model, Cmd Msg )
+absorb fresh model =
+    let
+        judged =
+            List.map (\e -> ( e, Notes.judge model.settings e )) fresh
+    in
+    ( { model
+        | notes = List.take 300 (List.reverse fresh ++ model.notes)
+        , unread =
+            if model.notesOpen then
+                0
+
+            else
+                model.unread + List.length fresh
+        , toasts = List.take 4 (List.reverse (List.filterMap (\( e, v ) -> toastOf e v) judged) ++ model.toasts)
+      }
+    , Cmd.batch
+        (List.filterMap
+            (\( e, v ) ->
+                if v.desktop then
+                    Just (notify { title = e.kind ++ " " ++ e.repo ++ ":" ++ e.bead, body = e.text })
+
+                else
+                    Nothing
+            )
+            judged
+        )
+    )
+
+
+toastOf : Notes.Event -> Notes.Verdict -> Maybe Toast
+toastOf e v =
+    if v.toast then
+        Just { event = e, age = 0 }
+
+    else
+        Nothing
+
+
+setSettings : Settings -> Model -> ( Model, Cmd Msg )
+setSettings s model =
+    ( { model | settings = s }, saveSettings (E.encode 0 (Settings.encode s)) )
+
+
+toggleRow : Int -> Model -> ( Model, Cmd Msg )
+toggleRow i model =
+    case List.head (List.drop i Settings.rows) of
+        Just Settings.Limit ->
+            ( { model | settingsSel = Just i }, Dom.focus "token-limit" |> Task.attempt (\_ -> NoOp) )
+
+        Just row ->
+            let
+                s =
+                    Settings.toggle row model.settings
+
+                ( m, save ) =
+                    setSettings s { model | settingsSel = Just i }
+            in
+            ( m
+            , if row == Settings.Desktop && s.desktop then
+                Cmd.batch [ save, askNotify () ]
+
+              else
+                save
+            )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| j and k move, Space flips the row, Esc closes; every other key does nothing.
+-}
+settingsKey : String -> Model -> ( Model, Cmd Msg )
+settingsKey k model =
+    let
+        i =
+            Maybe.withDefault 0 model.settingsSel
+
+        go d =
+            ( { model | settingsSel = Just (clampInt 0 (List.length Settings.rows - 1) (i + d)) }, Cmd.none )
+    in
+    case k of
+        "Escape" ->
+            ( { model | settingsSel = Nothing }, Cmd.none )
+
+        "j" ->
+            go 1
+
+        "ArrowDown" ->
+            go 1
+
+        "k" ->
+            go -1
+
+        "ArrowUp" ->
+            go -1
+
+        " " ->
+            toggleRow i model
+
+        _ ->
+            ( model, Cmd.none )
+
+
+paletteHits : Model -> PaletteState -> List Palette.Entry
+paletteHits model p =
+    Palette.filter p.query
+        (Palette.entries Keys.views
+            (case model.repos of
+                Ready rs ->
+                    List.map .name rs
+
+                _ ->
+                    []
+            )
+        )
+
+
+runEntry : Maybe Palette.Entry -> Model -> ( Model, Cmd Msg )
+runEntry entry model =
+    case Maybe.map .command entry of
+        Just (Palette.Run a) ->
+            run a { model | palette = Nothing }
+
+        Just (Palette.GoRepo r) ->
+            update (Pick r) { model | palette = Nothing }
+
+        Nothing ->
+            ( { model | palette = Nothing }, Cmd.none )
 
 
 toLoaded : Result Http.Error a -> Loaded a
@@ -1241,6 +1631,12 @@ run action model =
                     ( MetricsView, Just name ) ->
                         Cmd.batch [ getMetrics name, getTokens name ]
 
+                    ( ChatView, Just name ) ->
+                        getChat name
+
+                    ( LanesView, _ ) ->
+                        getLanes
+
                     _ ->
                         Cmd.none
                 , reveal v
@@ -1252,6 +1648,15 @@ run action model =
 
         Reload ->
             ( model, refresh model )
+
+        OpenPalette ->
+            ( { model | palette = Just { query = "", sel = 0 }, pending = [] }, Dom.focus "palette" |> Task.attempt (\_ -> NoOp) )
+
+        OpenSettings ->
+            ( { model | settingsSel = Just 0, pending = [] }, Cmd.none )
+
+        OpenNotes ->
+            ( { model | notesOpen = not model.notesOpen, unread = 0, pending = [] }, Cmd.none )
 
         Help ->
             ( { model | help = not model.help }, Cmd.none )
@@ -1487,6 +1892,10 @@ view model =
         , viewFinder model
         , viewThemePicker model
         , viewAllKeys model
+        , viewToasts model
+        , viewNotes model
+        , viewPalette model
+        , viewSettings model
         ]
 
 
@@ -1575,6 +1984,9 @@ viewBodyWith model beads =
 
         MetricsView ->
             [ Charts.viewMetrics model.metrics, Tokens.routing model.tokens ]
+
+        ChatView ->
+            loaded model.chat (\ms -> [ Chat.view (GotoBead (Maybe.withDefault "" model.current)) ms ])
 
         TokensView ->
             [ Tokens.view (\i -> beads |> List.filter (\b -> b.id == i) |> List.head |> Maybe.map .title |> Maybe.withDefault i) Select sel model.tokens ]
@@ -1926,7 +2338,11 @@ viewMain model =
             ]
 
         _ ->
-            loaded model.beads (viewBody model)
+            if model.view == LanesView then
+                loaded model.lanes (\ls -> [ Lanes.view GotoBead ls ])
+
+            else
+                loaded model.beads (viewBody model)
 
 
 cellW : Int
@@ -2027,7 +2443,13 @@ viewBar model =
                     []
 
         ( mode, modeClass ) =
-            if model.finder /= Nothing then
+            if model.palette /= Nothing then
+                ( "-COMMAND-", "insert" )
+
+            else if model.settingsSel /= Nothing then
+                ( "-SETTINGS-", "insert" )
+
+            else if model.finder /= Nothing then
                 ( "-FIND-", "insert" )
 
             else if model.picker /= Nothing then
@@ -2072,6 +2494,17 @@ viewBar model =
                 (\( k, label ) -> span [ class "hint" ] [ span [ class "key" ] [ text k ], text (" " ++ label) ])
                 (Keys.barHints model.view)
             )
+        , span [ class "bell", A.title "notifications (N)", onClick (Do OpenNotes) ]
+            [ text
+                ("🔔"
+                    ++ (if model.unread > 0 then
+                            " " ++ String.fromInt model.unread
+
+                        else
+                            ""
+                       )
+                )
+            ]
         , Html.a [ class "sponsor", A.href sponsorUrl, A.target "_blank", A.rel "noopener noreferrer" ] [ text "Sponsor <3" ]
         ]
 
@@ -2756,6 +3189,201 @@ viewThemePicker model =
                 ]
 
 
+{-| Stacked top right: what others just did; a click opens the bead.
+-}
+viewToasts : Model -> Html Msg
+viewToasts model =
+    if List.isEmpty model.toasts then
+        text ""
+
+    else
+        div [ class "toasts" ]
+            (List.map
+                (\t ->
+                    div [ class "toast", onClick (GotoBead t.event.repo t.event.bead) ]
+                        [ span [ class "chip" ] [ text t.event.kind ]
+                        , span [ class "id" ] [ text (" " ++ t.event.repo ++ ":" ++ t.event.bead ++ " ") ]
+                        , text t.event.text
+                        ]
+                )
+                model.toasts
+            )
+
+
+{-| N and SPC n: the drawer of the last 300 events, newest first.
+-}
+viewNotes : Model -> Html Msg
+viewNotes model =
+    if not model.notesOpen then
+        text ""
+
+    else
+        div [ class "drawer" ]
+            (div [ class "findhead" ] [ span [ class "findmode" ] [ text "NOTIFICATIONS" ], span [ class "dim" ] [ text "click a line to open the bead · Esc closes" ] ]
+                :: (if List.isEmpty model.notes then
+                        [ div [ class "dim" ] [ text "nothing yet" ] ]
+
+                    else
+                        List.map
+                            (\e ->
+                                div [ class "note", onClick (GotoBead e.repo e.bead) ]
+                                    [ span [ class "chip" ] [ text e.kind ]
+                                    , span [ class "id" ] [ text (" " ++ e.repo ++ " " ++ e.bead) ]
+                                    , span [ class "dim" ] [ text ("  " ++ e.actor ++ "  " ++ Notes.shortTime e.at) ]
+                                    , div [] [ text e.text ]
+                                    ]
+                            )
+                            model.notes
+                   )
+            )
+
+
+paletteKeys : D.Decoder Msg
+paletteKeys =
+    D.map2 Tuple.pair (D.field "key" D.string) (D.field "ctrlKey" D.bool)
+        |> D.andThen
+            (\( k, ctrl ) ->
+                case ( k, ctrl ) of
+                    ( "Escape", _ ) ->
+                        D.succeed PaletteClose
+
+                    ( "Enter", _ ) ->
+                        D.succeed PaletteEnter
+
+                    ( "ArrowDown", _ ) ->
+                        D.succeed (PaletteMove 1)
+
+                    ( "ArrowUp", _ ) ->
+                        D.succeed (PaletteMove -1)
+
+                    ( "n", True ) ->
+                        D.succeed (PaletteMove 1)
+
+                    ( "p", True ) ->
+                        D.succeed (PaletteMove -1)
+
+                    _ ->
+                        D.fail "typing"
+            )
+
+
+viewPalette : Model -> Html Msg
+viewPalette model =
+    case model.palette of
+        Nothing ->
+            text ""
+
+        Just p ->
+            let
+                hits =
+                    paletteHits model p
+
+                row i e =
+                    div
+                        ([ classList [ ( "hit", True ), ( "palrow", True ), ( "current", i == p.sel ) ], onClick (PalettePick i) ]
+                            ++ (if i == p.sel then
+                                    [ A.id "pal-sel" ]
+
+                                else
+                                    []
+                               )
+                        )
+                        [ span [ class "hittitle" ] [ text e.label ]
+                        , span [ class "hitid" ] [ text e.keys ]
+                        ]
+            in
+            div [ class "finder" ]
+                [ div [ class "finderbox" ]
+                    [ div [ class "findhead" ]
+                        [ span [ class "findmode" ] [ text "COMMAND" ]
+                        , span [ class "dim" ] [ text "views, repos, settings and every key" ]
+                        ]
+                    , Html.input
+                        [ A.id "palette"
+                        , A.value p.query
+                        , A.placeholder "type to filter"
+                        , A.autocomplete False
+                        , onInput PaletteInput
+                        , Html.Events.on "keydown" paletteKeys
+                        ]
+                        []
+                    , div [ class "hits", A.id "pal-hits" ]
+                        (if List.isEmpty hits then
+                            [ div [ class "dim hitnone" ] [ text "nothing matches" ] ]
+
+                         else
+                            List.indexedMap row hits
+                        )
+                    , div [ class "dim findfoot" ] [ text "↑ ↓ or Ctrl+p Ctrl+n move · Enter run · Esc close" ]
+                    ]
+                ]
+
+
+{-| SPC , : switches by click, or j k and Space; Esc closes, also from the number field.
+-}
+viewSettings : Model -> Html Msg
+viewSettings model =
+    case model.settingsSel of
+        Nothing ->
+            text ""
+
+        Just sel ->
+            let
+                escape =
+                    D.field "key" D.string
+                        |> D.andThen
+                            (\k ->
+                                if k == "Escape" then
+                                    D.succeed SettingsClose
+
+                                else
+                                    D.fail "typing"
+                            )
+
+                row i r =
+                    div [ classList [ ( "hit", True ), ( "setrow", True ), ( "current", i == sel ) ], onClick (SettingToggle i) ]
+                        (span [ class "hitid" ]
+                            [ text
+                                (if r == Settings.Limit then
+                                    ""
+
+                                 else if Settings.isOn model.settings r then
+                                    "[x]"
+
+                                 else
+                                    "[ ]"
+                                )
+                            ]
+                            :: span [ class "hittitle" ] [ text (Settings.label r) ]
+                            :: (if r == Settings.Limit then
+                                    [ Html.input
+                                        [ A.id "token-limit"
+                                        , A.type_ "number"
+                                        , A.attribute "min" "0"
+                                        , A.value (String.fromInt model.settings.tokenLimit)
+                                        , onInput SetTokenLimit
+                                        , Html.Events.stopPropagationOn "click" (D.succeed ( NoOp, True ))
+                                        ]
+                                        []
+                                    ]
+
+                                else
+                                    []
+                               )
+                        )
+            in
+            div [ class "finder", Html.Events.on "keydown" escape ]
+                [ div [ class "finderbox" ]
+                    [ div [ class "findhead" ]
+                        [ span [ class "findmode" ] [ text "SETTINGS" ]
+                        , span [ class "dim" ] [ text "saved in this browser" ]
+                        ]
+                    , div [ class "hits" ] (List.indexedMap row Settings.rows)
+                    , div [ class "dim findfoot" ] [ text "j k move · Space switch · Esc close" ]
+                    ]
+                ]
+
+
 focusThemePicker : Cmd Msg
 focusThemePicker =
     Dom.focus "theme-picker" |> Task.attempt (\_ -> NoOp)
@@ -2799,7 +3427,7 @@ focusFinder =
 
 viewOrder : List View
 viewOrder =
-    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, RingsView, FlowView, MetricsView, TokensView, MatrixView ]
+    Keys.views
 
 
 {-| gt, gT, Tab, [v and ]v: the view `d` steps along viewOrder, wrapping around.
@@ -2924,6 +3552,50 @@ getTokens name =
         { url = repoUrl name "/tokens"
         , expect = Http.expectJson (GotTokens name) Tokens.decoder
         }
+
+
+getDayTokens : String -> Cmd Msg
+getDayTokens name =
+    Http.get
+        { url = repoUrl name "/tokens"
+        , expect = Http.expectJson (GotDayTokens name) Tokens.decoder
+        }
+
+
+getEvents : Int -> Cmd Msg
+getEvents since =
+    Http.get
+        { url = "/api/events?since=" ++ String.fromInt since
+        , expect = Http.expectJson GotEvents Notes.feedDecoder
+        }
+
+
+getChat : String -> Cmd Msg
+getChat name =
+    Http.get
+        { url = repoUrl name "/discussions"
+        , expect = Http.expectJson (GotChat name) (D.list Chat.decoder)
+        }
+
+
+getLanes : Cmd Msg
+getLanes =
+    Http.get
+        { url = "/api/lanes"
+        , expect = Http.expectJson GotLanes Lanes.decoder
+        }
+
+
+{-| A server without the endpoint answers 404: say so, it is not a failure.
+-}
+toLoaded404 : Result Http.Error a -> Loaded a
+toLoaded404 r =
+    case r of
+        Err (Http.BadStatus 404) ->
+            Failed "not available on this gebed"
+
+        _ ->
+            toLoaded r
 
 
 {-| Every board the server computes, so each tab count is right.

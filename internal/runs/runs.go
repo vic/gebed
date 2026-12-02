@@ -34,6 +34,10 @@ type Event struct {
 	Duration  int       `json:"durationMs,omitempty"`
 	ToolCalls int       `json:"toolCalls,omitempty"`
 	Usage     Usage     `json:"usage,omitzero"`
+	Session   string    `json:"session,omitempty"` // the parent session (Claude session_id)
+	Outcome   string    `json:"outcome,omitempty"` // "died": the parent session ended before the run did
+	// SessionEnded: the parent session ended, so its live runs died.
+	SessionEnded bool `json:"sessionEnded,omitempty"`
 }
 
 // beadToken is how a spawn names its bead: bead:<repo>/<id> in its
@@ -65,6 +69,7 @@ type claude struct {
 	Effort     struct{ Level string } `json:"effort"`
 	AgentID    string                 `json:"agent_id"`
 	Transcript string                 `json:"agent_transcript_path"`
+	Session    string                 `json:"session_id"`
 }
 
 type agyHook struct {
@@ -97,8 +102,10 @@ func FromHook(raw []byte, now time.Time, read func(string) ([]byte, error)) (Eve
 	if json.Unmarshal(raw, &c) != nil {
 		return Event{}, false
 	}
-	e := Event{Harness: "claude", At: now, Effort: c.Effort.Level}
+	e := Event{Harness: "claude", At: now, Effort: c.Effort.Level, Session: c.Session}
 	switch {
+	case c.Event == "SessionEnd" && c.Session != "":
+		return Event{Harness: "claude", At: now, Session: c.Session, SessionEnded: true}, true
 	case c.Event == "PreToolUse" && c.Tool == "Agent":
 		var in struct {
 			Model string `json:"model"`
@@ -199,6 +206,8 @@ type Run struct {
 func (r Run) Comment() string {
 	type wire struct {
 		Agent     string     `json:"agent,omitempty"`
+		Key       string     `json:"key,omitempty"`
+		Session   string     `json:"session,omitempty"`
 		Harness   string     `json:"harness"`
 		Model     string     `json:"model,omitempty"`
 		Effort    string     `json:"effort,omitempty"`
@@ -208,8 +217,9 @@ func (r Run) Comment() string {
 		ToolCalls int        `json:"toolCalls,omitempty"`
 		Tokens    int        `json:"tokens,omitempty"`
 		Usage     Usage      `json:"usage,omitzero"`
+		Outcome   string     `json:"outcome,omitempty"`
 	}
-	w := wire{r.Agent, r.Harness, r.Model, r.Effort, r.Started.UTC(), nil, r.Duration, r.ToolCalls, r.Usage.Total(), r.Usage}
+	w := wire{r.Agent, r.Key, r.Session, r.Harness, r.Model, r.Effort, r.Started.UTC(), nil, r.Duration, r.ToolCalls, r.Usage.Total(), r.Usage, r.Outcome}
 	if r.End {
 		t := r.Ended.UTC()
 		w.End = &t
@@ -230,6 +240,9 @@ func (r Run) Comment() string {
 	if r.Usage.Total() > 0 {
 		parts = append(parts, fmt.Sprintf("%d tokens", r.Usage.Total()))
 	}
+	if r.Outcome != "" {
+		parts = append(parts, r.Outcome)
+	}
 	if !r.End {
 		parts = append(parts, "started")
 	}
@@ -238,15 +251,19 @@ func (r Run) Comment() string {
 
 // Record is a run as read back from its bead comment.
 type Record struct {
-	Agent      string    `json:"agent"`
-	Harness    string    `json:"harness"`
-	Model      string    `json:"model"`
-	Effort     string    `json:"effort"`
-	Start      time.Time `json:"start"`
-	DurationMs int       `json:"durationMs"`
-	ToolCalls  int       `json:"toolCalls"`
-	Tokens     int       `json:"tokens"` // total; the only count in comments written before usage existed
-	Usage      Usage     `json:"usage"`
+	Agent      string     `json:"agent"`
+	Key        string     `json:"key"`
+	Session    string     `json:"session"`
+	Harness    string     `json:"harness"`
+	Model      string     `json:"model"`
+	Effort     string     `json:"effort"`
+	Start      time.Time  `json:"start"`
+	End        *time.Time `json:"end"`
+	Outcome    string     `json:"outcome"`
+	DurationMs int        `json:"durationMs"`
+	ToolCalls  int        `json:"toolCalls"`
+	Tokens     int        `json:"tokens"` // total; the only count in comments written before usage existed
+	Usage      Usage      `json:"usage"`
 }
 
 // Total is the run's tokens: the sum of the kinds, or the old total when there are no kinds.

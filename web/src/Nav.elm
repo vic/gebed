@@ -34,6 +34,12 @@ order boards view beads =
         ( TokensView, _ ) ->
             []
 
+        ( ChatView, _ ) ->
+            []
+
+        ( LanesView, _ ) ->
+            []
+
         ( FlowView, _ ) ->
             []
 

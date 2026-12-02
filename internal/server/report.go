@@ -80,6 +80,7 @@ func (a *api) applyReport(w http.ResponseWriter, r *http.Request, s *store.CLI, 
 	delete(a.snaps.by, r.PathValue("name")) // the next read sees the new report
 	a.snaps.mu.Unlock()
 	repo, _ := a.reg.Find(r.PathValue("name"))
+	a.remember(r, r.PathValue("name"), id)
 	reply(w, http.StatusOK, struct {
 		ID        string         `json:"id"`
 		Delivered []deliveryJSON `json:"delivered"`

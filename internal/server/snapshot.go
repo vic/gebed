@@ -19,15 +19,16 @@ import (
 // the store fingerprint changes, so br and bd are asked once per change and not
 // once per request.
 type snap struct {
-	fp      string
-	beads   []model.Bead
-	edges   []model.Edge
-	epics   map[string][]epicJSON // bead id -> the epics it belongs to
-	docs    []search.Doc          // built on first search, or by the warm-up
-	reports [][]metrics.Stamped   // the agents' reports per bead (same order as beads), built with the docs
-	runs    [][]runs.Record       // the harness runs per bead (same order as beads), built with the docs
-	built   bool
-	warm    bool // a warm-up is running or done
+	fp       string
+	beads    []model.Bead
+	edges    []model.Edge
+	epics    map[string][]epicJSON // bead id -> the epics it belongs to
+	docs     []search.Doc          // built on first search, or by the warm-up
+	reports  [][]metrics.Stamped   // the agents' reports per bead (same order as beads), built with the docs
+	runs     [][]runs.Record       // the harness runs per bead (same order as beads), built with the docs
+	comments [][]model.Comment     // the discussion per bead (same order as beads), built with the docs
+	built    bool
+	warm     bool // a warm-up is running or done
 }
 
 type epicJSON struct {
@@ -48,6 +49,7 @@ type docEntry struct {
 	key  docKey
 	doc  search.Doc
 	reps []metrics.Stamped
+	cs   []model.Comment
 }
 
 func keyOf(b model.Bead, epics []epicJSON) docKey {
@@ -173,6 +175,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	docs := make([]search.Doc, len(s.beads))
 	reps := make([][]metrics.Stamped, len(s.beads))
 	rns := make([][]runs.Record, len(s.beads))
+	css := make([][]model.Comment, len(s.beads))
 	keys := make([]docKey, len(s.beads))
 	good := make([]bool, len(s.beads))
 	var wg sync.WaitGroup
@@ -180,7 +183,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	for i, b := range s.beads {
 		keys[i] = keyOf(b, s.epics[b.ID.String()])
 		if e, ok := old[b.ID.String()]; ok && e.key == keys[i] {
-			docs[i], reps[i], good[i] = e.doc, e.reps, true
+			docs[i], reps[i], css[i], good[i] = e.doc, e.reps, e.cs, true
 			continue
 		}
 		wg.Add(1)
@@ -192,6 +195,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 				full = b // the list row is still searchable, but this document is not kept
 			}
 			cs, cerr := st.Comments(ctx, b.ID)
+			css[i] = cs
 			reps[i] = reportsOf(cs)
 			rns[i] = runsOf(cs)
 			docs[i] = docOf(repo.Name, full, s.epics[b.ID.String()], cs)
@@ -204,7 +208,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	complete := true
 	for i, b := range s.beads {
 		if good[i] {
-			kept[b.ID.String()] = docEntry{keys[i], docs[i], reps[i]}
+			kept[b.ID.String()] = docEntry{keys[i], docs[i], reps[i], css[i]}
 		} else {
 			complete = false
 		}
@@ -215,7 +219,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	}
 	a.snaps.docs[repo.Name] = kept
 	if complete { // partial documents are still returned, but the next search retries
-		s.docs, s.reports, s.runs, s.built = docs, reps, rns, true
+		s.docs, s.reports, s.runs, s.comments, s.built = docs, reps, rns, css, true
 	}
 	a.snaps.mu.Unlock()
 	return docs, nil

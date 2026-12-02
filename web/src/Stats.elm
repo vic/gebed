@@ -78,6 +78,12 @@ summary today clock view beads gating boards =
         TokensView ->
             []
 
+        ChatView ->
+            []
+
+        LanesView ->
+            []
+
         MatrixView ->
             let
                 quick =
@@ -143,6 +149,12 @@ tab today clock view beads gating boards =
 
         TokensView ->
             "$"
+
+        ChatView ->
+            ""
+
+        LanesView ->
+            ""
 
         MatrixView ->
             k (List.length (quickWins boards beads))

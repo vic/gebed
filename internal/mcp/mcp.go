@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -40,6 +41,8 @@ type response struct {
 type Server struct {
 	Base   string // for example http://127.0.0.1:7878
 	Client *http.Client
+
+	clientName string // params.clientInfo.name of initialize, sent as the actor of every request
 }
 
 // Serve reads one JSON-RPC message per line from r and writes replies to w
@@ -75,6 +78,14 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 	switch req.Method {
 	case "initialize":
+		var p struct {
+			ClientInfo struct {
+				Name string `json:"name"`
+			} `json:"clientInfo"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil {
+			s.clientName = p.ClientInfo.Name
+		}
 		return map[string]any{
 			"protocolVersion": protocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
@@ -130,6 +141,7 @@ func (s *Server) run(ctx context.Context, t tool, a args) map[string]any {
 	if err != nil {
 		return result(err.Error(), true)
 	}
+	req.Header.Set("X-Gebed-Actor", s.actor())
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -167,4 +179,15 @@ func ToolNames() []string {
 		out = append(out, t.name)
 	}
 	return out
+}
+
+// actor names this agent to gebed: GEBED_AGENT, else the MCP client's name.
+func (s *Server) actor() string {
+	if v := os.Getenv("GEBED_AGENT"); v != "" {
+		return v
+	}
+	if s.clientName != "" {
+		return s.clientName
+	}
+	return "mcp"
 }

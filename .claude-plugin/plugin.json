@@ -58,6 +58,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "gebed hook",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

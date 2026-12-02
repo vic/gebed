@@ -3,6 +3,7 @@ package mcp
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // prop is one input of a tool.
@@ -68,6 +69,11 @@ var tools = []tool{
 		func(a args) call { return call{"GET", beadPath(a, ""), nil} }},
 	{"gebed_comments", "Read the discussion of a bead: its comments, oldest first.", []prop{repo, beadID},
 		func(a args) call { return call{"GET", beadPath(a, "/comments"), nil} }},
+	{"gebed_events", "What changed lately in every repo gebed watches, from any server, agent or person: beads created, closed, moved or blocked, stage and wave changes, new comments, agent runs and reports, rings done and plan changes. Pass the seq of the last answer as since to get only what is new.",
+		[]prop{{"since", "integer", "Sequence number of the last answer; only newer events come back.", false}},
+		func(a args) call { return call{"GET", "/api/events?since=" + strconv.Itoa(a.i("since")), nil} }},
+	{"gebed_discussions", "Every comment of a repo, newest first, with its bead and the @mentions in it: the conversation between agents and people.", []prop{repo},
+		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/discussions", nil} }},
 	{"gebed_edges", "List the dependency edges of a repo, cross-repo links included.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/edges", nil} }},
 	{"gebed_audit", "Audit the ring plan of a repo: cycles, redundant needs, ring skips, backward needs, unrefined epics, status order, stale owners and orphans. An empty list means clean. Run it after every plan change.", []prop{repo},
@@ -188,6 +194,8 @@ var tools = []tool{
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/metrics", nil} }},
 	{"gebed_tokens", "Token spend of a repo from agent runs and reports: total and by kind (input, output, cache write, cache read), cache hit, by model, effort, model x effort with success and tokens per point, by day, top beads, by epic, and waste on failed or retried work.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/tokens", nil} }},
+	{"gebed_lanes", "Agent runs live now in every repo, and the last ones that ended: bead, agent, model, effort, time so far, tokens, ETA, and whether a run went silent or died with its session.", nil,
+		func(a args) call { return call{"GET", "/api/lanes", nil} }},
 	{"gebed_comment", "Add a comment to a bead's discussion. An @name in the text sends the comment to the live session with that name; the answer lists who received it.",
 		[]prop{repo, beadID, {"text", "string", "The comment. Mention an implementer with @name.", true}},
 		func(a args) call { return op("addComment", a, map[string]any{"id": a.s("id"), "text": a.s("text")}) }},

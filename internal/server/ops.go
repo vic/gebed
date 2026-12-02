@@ -199,6 +199,7 @@ func (a *api) applyOp(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, err)
 		return
 	}
+	a.remember(r, r.PathValue("name"), id)
 	res := struct {
 		ID        string         `json:"id"`
 		Delivered []deliveryJSON `json:"delivered"`

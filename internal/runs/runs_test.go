@@ -2,6 +2,7 @@ package runs
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestAntigravityRunIsOneEvent(t *testing.T) {
 	if !ok || r.Repo != "srs" || r.Bead != "srs-12" || r.Harness != "antigravity" || r.End {
 		t.Fatalf("%v %+v", ok, r)
 	}
-	if !strings.HasPrefix(r.Comment(), `run: {"harness":"antigravity","model":"gemini-3-pro","start":"2026-12-01T10:00:00Z"}`) {
+	if !strings.HasPrefix(r.Comment(), `run: {"key":"tc9","harness":"antigravity","model":"gemini-3-pro","start":"2026-12-01T10:00:00Z"}`) {
 		t.Fatalf("%q", r.Comment())
 	}
 }
@@ -151,7 +152,7 @@ func TestComment(t *testing.T) {
 	for _, e := range events(t, pre, stop, postFg) {
 		r, _ = b.Add(e)
 	}
-	want := `run: {"agent":"a1","harness":"claude","model":"claude-sonnet-5-5","effort":"medium","start":"2026-12-01T10:00:00Z","end":"2026-12-01T10:00:20Z","durationMs":48211,"toolCalls":7,"tokens":220,"usage":{"in":12,"out":8,"cacheWrite":60,"cacheRead":140}}` +
+	want := `run: {"agent":"a1","key":"tu1","harness":"claude","model":"claude-sonnet-5-5","effort":"medium","start":"2026-12-01T10:00:00Z","end":"2026-12-01T10:00:20Z","durationMs":48211,"toolCalls":7,"tokens":220,"usage":{"in":12,"out":8,"cacheWrite":60,"cacheRead":140}}` +
 		"\nclaude · claude-sonnet-5-5 · medium · 48s · 7 tool calls · 220 tokens"
 	if r.Comment() != want {
 		t.Fatalf("got\n%s\nwant\n%s", r.Comment(), want)
@@ -165,10 +166,11 @@ func TestParse(t *testing.T) {
 		r, _ = b.Add(e)
 	}
 	got, ok := Parse(r.Comment())
-	want := Record{Agent: "a1", Harness: "claude", Model: "claude-sonnet-5-5", Effort: "medium",
-		Start: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), DurationMs: 48211, ToolCalls: 7, Tokens: 220,
+	end := at(20)
+	want := Record{Agent: "a1", Key: "tu1", Harness: "claude", Model: "claude-sonnet-5-5", Effort: "medium",
+		Start: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), End: &end, DurationMs: 48211, ToolCalls: 7, Tokens: 220,
 		Usage: Usage{In: 12, Out: 8, CacheW: 60, CacheR: 140}}
-	if !ok || got != want || got.Total() != 220 {
+	if !ok || !reflect.DeepEqual(got, want) || got.Total() != 220 {
 		t.Fatalf("got %+v %v", got, ok)
 	}
 	if _, ok := Parse("hello"); ok {
@@ -179,5 +181,62 @@ func TestParse(t *testing.T) {
 	}
 	if old, _ := Parse(`run: {"tokens":9}`); old.Total() != 9 {
 		t.Fatal("old total lost")
+	}
+}
+
+const (
+	sess     = `"session_id":"s1",`
+	preSess  = `{"hook_event_name":"PreToolUse",` + sess + `"tool_name":"Agent","tool_use_id":"tu1","tool_input":{"description":"bead:gebed/gebed-e1b x","model":"sonnet"}}`
+	sessEnd  = `{"hook_event_name":"SessionEnd","session_id":"s1","reason":"exit"}`
+	startRun = `run: {"key":"tu1","session":"s1","harness":"claude","start":"2026-12-01T10:00:00Z"}`
+	endRun   = `run: {"agent":"a1","key":"tu1","session":"s1","harness":"claude","start":"2026-12-01T10:00:00Z","end":"2026-12-01T10:01:00Z","durationMs":60000,"tokens":9,"outcome":"died"}`
+)
+
+func TestParseStartAndEndComments(t *testing.T) {
+	s, ok := Parse(startRun + "\nclaude · started")
+	if !ok || s.Key != "tu1" || s.Session != "s1" || s.End != nil || !s.Start.Equal(t0) {
+		t.Fatalf("start: %+v %v", s, ok)
+	}
+	e, ok := Parse(endRun)
+	if !ok || e.End == nil || !e.End.Equal(at(60)) || e.Outcome != "died" || e.Total() != 9 {
+		t.Fatalf("end: %+v %v", e, ok)
+	}
+}
+
+func TestSessionEndEvent(t *testing.T) {
+	e, ok := FromHook([]byte(sessEnd), t0, files)
+	if !ok || e.Session != "s1" || !e.SessionEnded || e.Bead != "" {
+		t.Fatalf("%+v %v", e, ok)
+	}
+	if _, ok := FromHook([]byte(`{"hook_event_name":"SessionEnd"}`), t0, files); ok {
+		t.Fatal("session end without a session read")
+	}
+}
+
+// The start is announced once, with the session; the end comes later; an agy run is one comment.
+func TestBookAnnouncesStartOnce(t *testing.T) {
+	b := NewBook()
+	pre, _ := FromHook([]byte(preSess), at(0), files)
+	begun, ended := b.Step(pre)
+	if begun == nil || ended != nil || begun.Key != "tu1" || begun.Session != "s1" || begun.End {
+		t.Fatalf("%+v %+v", begun, ended)
+	}
+	if !strings.Contains(begun.Comment(), `"key":"tu1","session":"s1"`) {
+		t.Fatal(begun.Comment())
+	}
+	if begun, _ := b.Step(pre); begun != nil { // negative control: never twice
+		t.Fatal("start announced twice")
+	}
+	for _, e := range events(t, postFg, stop) {
+		begun, ended = b.Step(e)
+		if begun != nil {
+			t.Fatal("start announced again")
+		}
+	}
+	if ended == nil || !ended.End || ended.Session != "s1" {
+		t.Fatalf("%+v", ended)
+	}
+	if begun, ended := NewBook().Step(events(t, agy)[0]); begun != nil || ended == nil {
+		t.Fatalf("agy %+v %+v", begun, ended)
 	}
 }

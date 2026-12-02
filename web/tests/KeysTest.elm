@@ -117,5 +117,5 @@ suite =
         , test "leader hints list the groups" <|
             \_ ->
                 hints [ " " ]
-                    |> Expect.equal [ ( "v", "view …" ), ( "e", "edit …" ), ( "p", "project …" ), ( "t", "theme (fuzzy, live)" ), ( "r", "reload" ), ( "⌫", "ALL keys" ), ( "S", "Sponsor <3 (opens in a new tab)" ) ]
+                    |> Expect.equal [ ( "v", "view …" ), ( "e", "edit …" ), ( "p", "project …" ), ( "t", "theme (fuzzy, live)" ), ( ",", "settings" ), ( "n", "notifications" ), ( "r", "reload" ), ( "⌫", "ALL keys" ), ( "S", "Sponsor <3 (opens in a new tab)" ) ]
         ]

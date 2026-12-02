@@ -91,6 +91,7 @@ func main() {
 	log.Printf("gebed on http://%s", *addr)
 	srv := server.New(reg, store.Exec, themes, net, u.Username)
 	srv.Warm()
+	go srv.Watch(context.Background())
 	// Guard refuses cross-site writes and DNS-rebinding hosts, so a web page
 	// the user visits cannot drive the loopback API.
 	log.Fatal(http.ListenAndServe(*addr, server.Guard(*addr, srv)))
