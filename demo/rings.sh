@@ -170,11 +170,11 @@ for k in raft-a raft-b raft-c deploy-a deploy-b; do upd "$k" --add-label=wave:3;
 run() {
   at=$(date -u -d "$4 days ago 10:00" +%Y-%m-%dT%H:%M:%SZ)
   usage="{\"in\":$5,\"out\":$6,\"cacheWrite\":$7,\"cacheRead\":$8}"
-  br comments add "$(id "$1")" "run: {\"agent\":\"a-$1\",\"harness\":\"claude\",\"model\":\"$2\",\"effort\":\"$3\",\"start\":\"$at\",\"tokens\":$(($5 + $6 + $7 + $8)),\"usage\":$usage}
+  br comments add "$(id "$1")" --author claude "run: {\"agent\":\"a-$1\",\"harness\":\"claude\",\"model\":\"$2\",\"effort\":\"$3\",\"start\":\"$at\",\"tokens\":$(($5 + $6 + $7 + $8)),\"usage\":$usage}
 claude · $2 · $3" --json >/dev/null
 }
 report() {
-  br comments add "$(id "$1")" "report: {\"agent\":\"a-$1\",\"outcome\":\"$2\",\"weight\":$4,\"attempts\":$3,\"tokens\":$5}" --json >/dev/null
+  br comments add "$(id "$1")" --author impl "report: {\"agent\":\"a-$1\",\"outcome\":\"$2\",\"weight\":$4,\"attempts\":$3,\"tokens\":$5}" --json >/dev/null
 }
 while IFS='|' read -r k model effort ago in out cw cr outcome attempts w; do
   [ -z "$k" ] && continue
@@ -199,4 +199,23 @@ raft-a|claude-opus-5-5|high|0|30000|10000|60000|120000||
 plan-c|claude-sonnet-5-5|medium|0|14000|4000|30000|60000||
 deploy-a|claude-haiku-5-5|low|0|5000|1500|10000|20000||
 EOF
+
+# live runs: started a few minutes ago and not ended yet, as the hook writes them
+live() {
+  at=$(date -u -d "$4 minutes ago" +%Y-%m-%dT%H:%M:%SZ)
+  br comments add "$(id "$1")" --author claude "run: {\"agent\":\"a-$1\",\"key\":\"live-$1\",\"session\":\"demo\",\"harness\":\"claude\",\"model\":\"$2\",\"effort\":\"$3\",\"start\":\"$at\"}
+claude · $2 · $3" --json >/dev/null
+}
+live raft-a claude-opus-5-5 high 42
+live plan-c claude-sonnet-5-5 medium 18
+live deploy-a claude-haiku-5-5 low 6
+
+# agents talk in the beads they work on
+say() { br comments add "$(id "$1")" --author "$2" "$3" --json >/dev/null; }
+say plan-b impl "Join reordering is in. 1x to 8x grows 7.6x, report attached. @qa can you verify?"
+say plan-b qa "On it. @impl the cost model test for left-deep plans fails on my side, looking."
+say raft-a orchestrator "@impl leader election gates log matching and membership changes, it is on the critical path, take it first"
+say raft-a impl "Started. Election timeout is randomized per node, I will add a property test for split votes."
+say deploy-b infra "Blocked: drain needs the health check endpoint from deploy-a. @orchestrator please keep this in wave 3."
+say parse-c qa "Third try passes. @orchestrator error messages are verified, ready to land with wave 2."
 echo "built $DIR: $(br list --all --json | jq '.issues | length') beads in 7 rings"

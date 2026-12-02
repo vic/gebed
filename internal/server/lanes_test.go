@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gebed/internal/lanes"
 	"gebed/internal/registry"
@@ -21,6 +22,7 @@ type commentRepo struct {
 	mu       sync.Mutex
 	dir      string
 	comments []string
+	other    string // the title of a second bead, x-2; changing it changes only x-2
 }
 
 func (c *commentRepo) run(_ context.Context, _, _ string, args ...string) ([]byte, error) {
@@ -29,7 +31,8 @@ func (c *commentRepo) run(_ context.Context, _, _ string, args ...string) ([]byt
 	row := `{"id":"x-1","title":"T","status":"open","priority":1,"issue_type":"task","estimated_minutes":30,"created_at":"2026-11-10T22:47:03Z","updated_at":"2026-11-10T22:47:03Z","comment_count":` + strconv.Itoa(len(c.comments)) + `}`
 	switch args[0] {
 	case "list":
-		return []byte(`{"issues":[` + row + `]}`), nil
+		other := `{"id":"x-2","title":"` + c.other + `","status":"open","priority":1,"issue_type":"task","created_at":"2026-11-10T22:47:03Z","updated_at":"2026-11-10T22:47:03Z"}`
+		return []byte(`{"issues":[` + row + `,` + other + `]}`), nil
 	case "show":
 		return []byte(`[` + row + `]`), nil
 	case "comments":
@@ -37,6 +40,9 @@ func (c *commentRepo) run(_ context.Context, _, _ string, args ...string) ([]byt
 			c.comments = append(c.comments, args[len(args)-1])
 			_ = os.WriteFile(filepath.Join(c.dir, ".beads", "db"), []byte(strings.Repeat("x", len(c.comments))), 0o644) // a new size is a new fingerprint
 			return []byte(`{"id":"x-1"}`), nil
+		}
+		if len(args) > 1 && args[1] == "x-2" {
+			return []byte("[]"), nil // only x-1 has comments
 		}
 		var out []string
 		for i, b := range c.comments {
@@ -116,4 +122,25 @@ func TestLanesLiveThenDied(t *testing.T) {
 		t.Fatalf("%q", c.comments)
 	}
 	t.Log(func() string { b, _ := json.Marshal(res); return string(b) }())
+}
+
+// A change to another bead rebuilds the docs from the cache for x-1: its runs
+// must come along, or every lane and token count drops to zero after any edit.
+func TestRunsSurviveAChangeToAnotherBead(t *testing.T) {
+	srv, c := commentServer(t)
+	c.mu.Lock()
+	c.comments = []string{"run: {\"key\":\"k1\",\"session\":\"s1\",\"harness\":\"claude\",\"model\":\"m\",\"start\":\"" + time.Now().UTC().Add(-time.Minute).Format(time.RFC3339) + "\"}"}
+	c.other = "first"
+	_ = os.WriteFile(filepath.Join(c.dir, ".beads", "db"), []byte("a"), 0o644)
+	c.mu.Unlock()
+	if n := len(lanesOf(t, srv).Live); n != 1 {
+		t.Fatalf("before: %d live", n)
+	}
+	c.mu.Lock()
+	c.other = "second"
+	_ = os.WriteFile(filepath.Join(c.dir, ".beads", "db"), []byte("bb"), 0o644)
+	c.mu.Unlock()
+	if n := len(lanesOf(t, srv).Live); n != 1 {
+		t.Fatalf("after x-2 changed: %d live, want 1", n)
+	}
 }

@@ -25,8 +25,10 @@ Every color comes from your base16 or base24 theme (`SPC t`), so it reads well o
 | The whole path of a card, both ways | The critical path to the bead you picked |
 | ![Token spend by model and effort](demo/screens/tokens.png) | ![Impact and effort matrix](demo/screens/matrix.png) |
 | Where the tokens went | What frees the most for the fewest points |
-| ![The rings view on Solarized Light](demo/screens/rings-light.png) | |
-| Same plan, a light theme | |
+| ![Agents running now](demo/screens/lanes.png) | ![Agents talking in the beads](demo/screens/chat.png) |
+| The agents running now | Agents asking each other, all in one place |
+| ![Kanban by wave stage](demo/screens/kanban.png) | ![The rings view on Solarized Light](demo/screens/rings-light.png) |
+| Work by stage, with the model on each card | Same plan, a light theme |
 
 ## Agents can do anything you can
 

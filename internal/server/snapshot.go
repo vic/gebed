@@ -50,6 +50,7 @@ type docEntry struct {
 	doc  search.Doc
 	reps []metrics.Stamped
 	cs   []model.Comment
+	rns  []runs.Record
 }
 
 func keyOf(b model.Bead, epics []epicJSON) docKey {
@@ -183,7 +184,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	for i, b := range s.beads {
 		keys[i] = keyOf(b, s.epics[b.ID.String()])
 		if e, ok := old[b.ID.String()]; ok && e.key == keys[i] {
-			docs[i], reps[i], css[i], good[i] = e.doc, e.reps, e.cs, true
+			docs[i], reps[i], css[i], rns[i], good[i] = e.doc, e.reps, e.cs, e.rns, true
 			continue
 		}
 		wg.Add(1)
@@ -208,7 +209,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	complete := true
 	for i, b := range s.beads {
 		if good[i] {
-			kept[b.ID.String()] = docEntry{keys[i], docs[i], reps[i], css[i]}
+			kept[b.ID.String()] = docEntry{keys[i], docs[i], reps[i], css[i], rns[i]}
 		} else {
 			complete = false
 		}

@@ -10,7 +10,8 @@ import Test exposing (Test, describe, test)
 suite : Test
 suite =
     describe "Chat and Lanes"
-        [ test "mentions are cut out of the text" <|
+        [ readableSuite
+        , test "mentions are cut out of the text" <|
             \_ ->
                 Chat.segments "hi @bob and\n@amy" |> List.filter Tuple.first |> List.map Tuple.second |> Expect.equal [ "@bob ", "@amy " ]
         , test "NEGATIVE: a lone @ is no mention" <|
@@ -30,3 +31,16 @@ suite =
                     |> Result.map (\l -> List.map Lanes.etaPercent l.live)
                     |> Expect.equal (Ok [ Just 75 ])
         ]
+
+
+readableSuite : Test
+readableSuite =
+    let
+        m t =
+            { bead = "b", title = "", id = "1", author = "a", created = "", text = t, mentions = [] }
+    in
+    test "chat leaves out run comments and shows a report as its outcome and findings" <|
+        \_ ->
+            Chat.readable [ m "run: {\"model\":\"x\"}\nclaude · x", m "report: {\"agent\":\"a\",\"outcome\":\"failure\"}\nflaky test", m "hi @b" ]
+                |> List.map .text
+                |> Expect.equal [ "report: failure\nflaky test", "hi @b" ]

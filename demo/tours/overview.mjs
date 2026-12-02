@@ -1,12 +1,12 @@
 // The overview tour: kanban, find, the discussion, every view, themes.
 export default async function ({ sleep, keys, type, press, ctrlEnter, run, caption, hidePointer, boxAt, doubleClick, scrollPane, centerOf, click, view, next }) {
-  await caption("gebed: every bead of every repo in one place. Kanban, with epics as tags and labels as chips");
+  await caption("gebed: every bead of every repo in one place. The kanban columns are the stages agents move work through");
   await sleep(3000);
   await keys("l j j h j l", 380);
   await caption("hjkl move around, like vim");
   await sleep(900);
   await keys("L", 300);
-  await caption("HJKL move the card: open to in progress…");
+  await caption("HJKL move the card to the next stage…");
   await sleep(1400);
   await keys("K", 300);
   await caption("…and K raises its priority");
@@ -41,8 +41,8 @@ export default async function ({ sleep, keys, type, press, ctrlEnter, run, capti
   await next("Every view is a tab with its counts: gt, gT or Tab. List", 1700);
   await next("Epics: progress of each epic", 2200);
   await next("Story map: epics by priority", 2000);
-  await next("Roadmap: now, next, later", 2000);
-  await next("Iterations: weekly plan with capacity", 2000);
+  await next("Roadmap: now, what frees the most next, later", 2000);
+  await next("Waves: the batches agents land together", 2000);
   await next("Waterfall: a time ruler. Drag or HJKL to re-plan", 2000);
   await caption("Agents finish in minutes, so + zooms from days down to 5 minutes");
   await keys("+ + +", 800);
@@ -68,6 +68,8 @@ export default async function ({ sleep, keys, type, press, ctrlEnter, run, capti
   await next("Metrics from what agents report: velocity, forecast, success, rework", 2400);
   await next("Tokens: what each agent run spent, by model and effort", 2200);
   await next("Matrix: what frees the most for the fewest points", 2000);
+  await next("Chat: every comment of every agent in one place", 2400);
+  await next("Lanes: the agents running right now", 2400);
 
   await caption("SPC opens a menu for everything: which-key");
   await keys("SPC", 900);

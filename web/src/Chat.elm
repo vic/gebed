@@ -1,4 +1,4 @@
-module Chat exposing (Message, authorClass, decoder, segments, view)
+module Chat exposing (Message, authorClass, decoder, readable, segments, view)
 
 {-| The discussions of every bead in one stream: who said what, newest first.
 -}
@@ -58,8 +58,37 @@ segments s =
             )
 
 
+{-| What people read: a run: comment is left out (LANES shows runs), and a
+report: comment shows its findings instead of its JSON line.
+-}
+readable : List Message -> List Message
+readable =
+    List.filterMap
+        (\m ->
+            if String.startsWith "run: " m.text then
+                Nothing
+
+            else if String.startsWith "report: " m.text then
+                let
+                    outcome =
+                        m.text |> String.split "\"outcome\":\"" |> List.drop 1 |> List.head |> Maybe.map (String.split "\"" >> List.head >> Maybe.withDefault "") |> Maybe.withDefault ""
+
+                    findings =
+                        m.text |> String.lines |> List.drop 1 |> String.join "\n" |> String.trim
+                in
+                Just { m | text = String.trim ("report: " ++ outcome ++ "\n" ++ findings) }
+
+            else
+                Just m
+        )
+
+
 view : (String -> msg) -> List Message -> Html msg
-view goto ms =
+view goto all =
+    let
+        ms =
+            readable all
+    in
     div [ class "chat" ]
         (div [ class "chatsum dim" ]
             [ text (String.fromInt (List.length ms) ++ " messages from " ++ String.fromInt (Set.size (Set.fromList (List.map .author ms))) ++ " authors") ]

@@ -1,6 +1,6 @@
 // The agentic PM tour, on the repo that demo/rings.sh builds: rings and their
 // paths, the critical path to a target, tokens, metrics and the matrix.
-export default async function ({ sleep, keys, type, press, caption, boxAt, click, hover, centerOf }) {
+export default async function ({ sleep, keys, type, press, caption, boxAt, click, hover, centerOf, run }) {
   await keys("SPC v p", 220);
   await caption("Rings: the plan as nested epics. Each ring is a working system the next one extends");
   await sleep(3200);
@@ -33,6 +33,29 @@ export default async function ({ sleep, keys, type, press, caption, boxAt, click
   await caption("Start the beads on the left that free the most. j and k walk the chain");
   await keys("j j j", 450);
   await sleep(1400);
+
+  await keys("SPC v k", 220);
+  await caption("The kanban columns are the stages of a wave: ready, active, verifying, verified, done");
+  await sleep(2600);
+  await caption("An agent moves a bead through MCP: you see it at once, with a toast and the bell");
+  await run(`(async () => {
+    const repo = (await (await fetch('/api/repos')).json())[0].name;
+    const beads = await (await fetch('/api/repos/' + repo + '/board/kanban')).json();
+    const id = beads.find((c) => c.title === 'Ready').ids[0];
+    await fetch('/api/repos/' + repo + '/ops', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Gebed-Actor': 'impl' }, body: JSON.stringify({ op: 'setStage', id, stage: 'active' }) });
+  })()`);
+  await sleep(6500);
+  await keys("N", 300);
+  await sleep(2600);
+  await press("Escape");
+  await sleep(400);
+
+  await keys("SPC v a", 220);
+  await caption("Lanes: every agent running now, its model, time, tokens and when it should end");
+  await sleep(3800);
+  await keys("SPC v c", 220);
+  await caption("Chat: agents ask each other with @name in the bead they work on, and you read all of it here");
+  await sleep(4000);
 
   await keys("SPC v $", 220);
   await caption("Tokens: every subagent run on a bead, by model, effort and kind, from the gebed hook");
