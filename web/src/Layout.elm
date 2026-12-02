@@ -1,70 +1,62 @@
-module Layout exposing (Node, layers)
+module Layout exposing (Gating, Node, columns, empty, gatingDecoder, nodes)
 
-{-| Pure layout for the dependency graph.
+{-| The unblock view's data. The server computes it (GET /unblock, also the
+gebed\_unblock MCP tool), so agents and the page read the same answer.
 -}
 
-import Board
-import Dict exposing (Dict)
-import Types exposing (Bead, Edge)
+import Dict
+import Json.Decode as D exposing (Decoder)
+import Types exposing (Bead)
 
 
-type alias Node =
-    { bead : Bead
-    , layer : Int
-    , row : Int
+type alias Gate =
+    { id : String, step : Int, frees : Int }
+
+
+{-| Open beads in a chain of needs, by step and most freeing first; needs as
+(bead, the bead it needs); one critical chain, first bead first.
+-}
+type alias Gating =
+    { open : Int
+    , gates : List Gate
+    , needs : List ( String, String )
+    , critical : List String
     }
 
 
-{-| Edge types that order work: the target must come first.
--}
-orders : String -> Bool
-orders kind =
-    List.member kind [ "blocks", "parent-child", "conditional-blocks", "waits-for" ]
+empty : Gating
+empty =
+    { open = 0, gates = [], needs = [], critical = [] }
 
 
-{-| Column per bead: 0 when it depends on nothing in this repo, else one more
-than its deepest dependency. Cross-repo and non-ordering edges do not count.
-A cycle stops after one pass per bead, so the layout always ends.
+gatingDecoder : Decoder Gating
+gatingDecoder =
+    D.map4 Gating
+        (D.field "open" D.int)
+        (D.field "gates" (D.list (D.map3 Gate (D.field "id" D.string) (D.field "step" D.int) (D.field "frees" D.int))))
+        (D.field "needs" (D.list (D.map2 Tuple.pair (D.index 0 D.string) (D.index 1 D.string))))
+        (D.field "critical" (D.list D.string))
+
+
+type alias Node =
+    { bead : Bead, layer : Int, row : Int, frees : Int }
+
+
+{-| The gates with their beads, a column per step, rows in the server's order.
+A gate whose bead is not loaded is skipped.
 -}
-layers : List Bead -> List Edge -> List Node
-layers beads edges =
+nodes : List Bead -> Gating -> List Node
+nodes beads g =
     let
-        local =
-            List.filter (\e -> e.toRepo == "" && orders e.kind) edges
-
-        step : Dict String Int -> Dict String Int
-        step layer =
-            List.foldl
-                (\e acc ->
-                    let
-                        need =
-                            1 + Maybe.withDefault 0 (Dict.get e.to acc)
-                    in
-                    if need > Maybe.withDefault 0 (Dict.get e.from acc) then
-                        Dict.insert e.from need acc
-
-                    else
-                        acc
-                )
-                layer
-                local
-
-        settled =
-            List.foldl (\_ acc -> step acc) Dict.empty (List.range 1 (List.length beads))
-
-        n =
-            List.length beads
-
-        -- a DAG never needs more than n - 1 columns; a cycle would grow past it
-        layerOf b =
-            Dict.get b.id settled |> Maybe.withDefault 0 |> min (n - 1)
-
-        sorted =
-            Board.ordered beads
-
-        rowIn : Int -> List Bead -> List Node
-        rowIn l bs =
-            List.indexedMap (\i b -> { bead = b, layer = l, row = i }) bs
+        byId =
+            Dict.fromList (List.map (\b -> ( b.id, b )) beads)
     in
-    List.range 0 (n - 1)
-        |> List.concatMap (\l -> rowIn l (List.filter (\b -> layerOf b == l) sorted))
+    g.gates
+        |> List.filterMap (\x -> Dict.get x.id byId |> Maybe.map (\b -> { bead = b, layer = x.step, row = 0, frees = x.frees }))
+        |> columns
+        |> List.concatMap (List.indexedMap (\i n -> { n | row = i }))
+
+
+columns : List Node -> List (List Node)
+columns ns =
+    List.foldr (\n d -> Dict.update n.layer (\l -> Just (n :: Maybe.withDefault [] l)) d) Dict.empty ns |> Dict.values

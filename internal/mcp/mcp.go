@@ -78,7 +78,7 @@ func (s *Server) handle(ctx context.Context, req request) (any, *rpcError) {
 		return map[string]any{
 			"protocolVersion": protocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "gebed", "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": "gebed", "version": "0.3.0"},
 		}, nil
 	case "ping":
 		return map[string]any{}, nil

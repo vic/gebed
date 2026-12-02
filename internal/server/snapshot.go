@@ -10,6 +10,7 @@ import (
 	"gebed/internal/metrics"
 	"gebed/internal/model"
 	"gebed/internal/registry"
+	"gebed/internal/runs"
 	"gebed/internal/search"
 	"gebed/internal/store"
 )
@@ -24,6 +25,7 @@ type snap struct {
 	epics   map[string][]epicJSON // bead id -> the epics it belongs to
 	docs    []search.Doc          // built on first search, or by the warm-up
 	reports [][]metrics.Stamped   // the agents' reports per bead (same order as beads), built with the docs
+	runs    [][]runs.Record       // the harness runs per bead (same order as beads), built with the docs
 	built   bool
 	warm    bool // a warm-up is running or done
 }
@@ -164,6 +166,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	}
 	docs := make([]search.Doc, len(s.beads))
 	reps := make([][]metrics.Stamped, len(s.beads))
+	rns := make([][]runs.Record, len(s.beads))
 	keys := make([]docKey, len(s.beads))
 	good := make([]bool, len(s.beads))
 	var wg sync.WaitGroup
@@ -184,6 +187,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 			}
 			cs, cerr := st.Comments(ctx, b.ID)
 			reps[i] = reportsOf(cs)
+			rns[i] = runsOf(cs)
 			docs[i] = docOf(repo.Name, full, s.epics[b.ID.String()], cs)
 			good[i] = err == nil && cerr == nil
 		}()
@@ -205,7 +209,7 @@ func (a *api) searchDocs(ctx context.Context, repo registry.Repo) ([]search.Doc,
 	}
 	a.snaps.docs[repo.Name] = kept
 	if complete { // partial documents are still returned, but the next search retries
-		s.docs, s.reports, s.built = docs, reps, true
+		s.docs, s.reports, s.runs, s.built = docs, reps, rns, true
 	}
 	a.snaps.mu.Unlock()
 	return docs, nil
@@ -255,6 +259,17 @@ func (a *api) warmDocs(repo registry.Repo, s *snap) {
 	s.warm = true
 	a.snaps.mu.Unlock()
 	go func() { _, _ = a.searchDocs(context.Background(), repo) }() // a failure here only means the first search builds them itself
+}
+
+// runsOf picks the harness runs out of a bead's comments, oldest first.
+func runsOf(cs []model.Comment) []runs.Record {
+	var out []runs.Record
+	for _, c := range cs {
+		if r, ok := runs.Parse(c.Body.String()); ok {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // reportsOf picks the agent reports out of a bead's comments, oldest first. A

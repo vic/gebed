@@ -55,7 +55,9 @@ func merge(r *Run, e Event) {
 	}
 	r.Duration = max(r.Duration, e.Duration)
 	r.ToolCalls = max(r.ToolCalls, e.ToolCalls)
-	r.Tokens = max(r.Tokens, e.Tokens)
+	if e.Usage.Total() > r.Usage.Total() {
+		r.Usage = e.Usage
+	}
 }
 
 func (x *entry) add(e Event) {

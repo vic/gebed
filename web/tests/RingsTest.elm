@@ -24,6 +24,7 @@ bead id =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = ""
     , estDays = 0
@@ -247,14 +248,96 @@ suite =
                             (Tuple.first plan)
 
                     filter =
-                        { rings = [ "r0" ], phases = [ "blocked" ], toggleRing = identity, togglePhase = identity, clear = "clear" }
+                        { rings = [ "r0" ], phases = [ "blocked" ], toggleRing = identity, togglePhase = identity, clear = "clear", hovered = Nothing, hover = \_ -> "hover" }
                 in
                 Rings.view filter identity Nothing [] ringed (Tuple.second plan)
                     |> Query.fromHtml
                     |> Expect.all
                         [ Query.has [ Selector.class "rk-none" ]
-                        , Query.findAll [ Selector.class "rk-ring" ] >> Query.count (Expect.equal 2)
+                        , Query.findAll [ Selector.class "rk-hc", Selector.class "ring" ] >> Query.count (Expect.equal 2)
                         , Query.find [ Selector.class "rk-none" ] >> Query.find [ Selector.class "rk-clear" ] >> Event.simulate Event.click >> Event.expect "clear"
+                        ]
+        , test "a selected card lights every edge that flows from it, and no other" <|
+            \_ ->
+                let
+                    -- t1 needs t0, drawn as g0 -> g1; z needs g1, drawn as r1 -> z
+                    ( bs, es ) =
+                        plan
+
+                    withZ =
+                        ( bs ++ [ bead "z" ], es ++ [ edge "parent-child" "z" "root", edge "blocks" "z" "g1" ] )
+
+                    filter =
+                        { rings = [], phases = [], toggleRing = identity, togglePhase = identity, clear = "clear", hovered = Nothing, hover = \_ -> "hover" }
+
+                    lit s =
+                        Rings.view filter identity s [] (Tuple.first withZ) (Tuple.second withZ)
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "rk-edge", Selector.class "flow" ]
+                in
+                Expect.all
+                    [ \_ -> lit (Just "t0") |> Query.count (Expect.equal 2)
+                    , \_ -> lit (Just "t1") |> Query.count (Expect.equal 1)
+                    , \_ -> lit (Just "z") |> Query.count (Expect.equal 0)
+                    , \_ -> lit Nothing |> Query.count (Expect.equal 0)
+                    ]
+                    ()
+        , test "hovering a card lights its whole path, into it and out of it" <|
+            \_ ->
+                let
+                    ( bs, es ) =
+                        plan
+
+                    withZ =
+                        ( bs ++ [ bead "z" ], es ++ [ edge "parent-child" "z" "root", edge "blocks" "z" "g1" ] )
+
+                    html h =
+                        Rings.view { rings = [], phases = [], toggleRing = identity, togglePhase = identity, clear = "clear", hovered = h, hover = \_ -> "hover" } identity Nothing [] (Tuple.first withZ) (Tuple.second withZ)
+                            |> Query.fromHtml
+
+                    lit h =
+                        html h |> Query.findAll [ Selector.class "rk-edge", Selector.class "flow" ]
+                in
+                Expect.all
+                    [ -- z is downstream only: both edges lead into it
+                      \_ -> lit (Just "z") |> Query.count (Expect.equal 2)
+                    , \_ -> lit (Just "t0") |> Query.count (Expect.equal 2)
+                    , \_ -> html (Just "z") |> Query.has [ Selector.class "pathing" ]
+                    , \_ -> html (Just "z") |> Query.findAll [ Selector.class "onpath" ] |> Query.count (Expect.atLeast 3)
+                    , \_ -> html Nothing |> Query.hasNot [ Selector.class "pathing" ]
+                    ]
+                    ()
+        , test "the stripe gives a ring one row per task under it and clicks filter or select" <|
+            \_ ->
+                let
+                    ( bs, es ) =
+                        withWideR1 plan
+
+                    ringed =
+                        List.map
+                            (\b ->
+                                if b.id == "r0" || b.id == "r1" then
+                                    { b | kind = "epic", labels = [ "ring" ] }
+
+                                else
+                                    b
+                            )
+                            bs
+
+                    filter =
+                        { rings = [], phases = [], toggleRing = (++) "ring:", togglePhase = identity, clear = "clear", hovered = Nothing, hover = \_ -> "hover" }
+
+                    rings =
+                        Query.findAll [ Selector.class "rk-hc", Selector.class "ring" ]
+                in
+                Rings.view filter identity Nothing [] ringed es
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ rings >> Query.index 0 >> Query.has [ Selector.style "grid-row" "1 / span 1" ]
+                        , rings >> Query.index 1 >> Query.has [ Selector.style "grid-row" "2 / span 3" ]
+                        , Query.findAll [ Selector.class "rk-hc", Selector.class "task" ] >> Query.count (Expect.equal 4)
+                        , rings >> Query.index 1 >> Event.simulate Event.click >> Event.expect "ring:r1"
+                        , Query.findAll [ Selector.class "rk-hc", Selector.class "goal" ] >> Query.first >> Event.simulate Event.click >> Event.expect "g0"
                         ]
         , test "a bead outside every epic tree is not drawn" <|
             \_ ->

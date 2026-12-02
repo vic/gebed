@@ -31,21 +31,14 @@ func New(reg *registry.Registry, run store.Runner, themes func() []theme.Scheme,
 	}
 	a := &api{reg: reg, run: run, themes: themes, peers: peers, user: user, runs: runs.NewBook()}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/repos", a.listRepos)
-	mux.HandleFunc("GET /api/themes", a.listThemes)
+	for _, r := range a.reads() {
+		mux.HandleFunc("GET "+r.path, r.h)
+	}
 	mux.HandleFunc("POST /api/repos", a.addRepo)
 	mux.HandleFunc("DELETE /api/repos/{name}", a.removeRepo)
-	mux.HandleFunc("GET /api/repos/{name}/beads", a.listBeads)
-	mux.HandleFunc("GET /api/repos/{name}/beads/{id}", a.getBead)
 	mux.HandleFunc("POST /api/repos/{name}/ops", a.applyOp)
-	mux.HandleFunc("GET /api/repos/{name}/beads/{id}/comments", a.listComments)
-	mux.HandleFunc("GET /api/sessions", a.listSessions)
-	mux.HandleFunc("GET /api/links", a.links)
-	mux.HandleFunc("GET /api/repos/{name}/metrics", a.repoMetrics)
-	mux.HandleFunc("GET /api/search", a.searchAll)
-	mux.HandleFunc("GET /api/repos/{name}/edges", a.listEdges)
-	mux.HandleFunc("GET /api/repos/{name}/audit", a.audit)
 	mux.HandleFunc("POST /api/runs/events", a.runEvent)
+	// version is the web page's change poll, not something an agent reads
 	mux.HandleFunc("GET /api/repos/{name}/version", a.version)
 	mux.Handle("/", http.FileServerFS(sub))
 	return &Server{Handler: mux, a: a, reg: reg}
@@ -59,4 +52,38 @@ func (s *Server) Warm() {
 	for _, repo := range s.reg.List() {
 		go func() { _, _ = s.a.searchDocs(context.Background(), repo) }() // a failure only means the first use builds it
 	}
+}
+
+type read struct {
+	path string
+	h    http.HandlerFunc
+}
+
+// reads are the GET routes of what the web UI shows. Each one has an MCP tool
+// (see ReadPaths), so an agent sees every view the user sees.
+func (a *api) reads() []read {
+	return []read{
+		{"/api/repos", a.listRepos},
+		{"/api/themes", a.listThemes},
+		{"/api/repos/{name}/beads", a.listBeads},
+		{"/api/repos/{name}/beads/{id}", a.getBead},
+		{"/api/repos/{name}/beads/{id}/comments", a.listComments},
+		{"/api/sessions", a.listSessions},
+		{"/api/links", a.links},
+		{"/api/repos/{name}/metrics", a.repoMetrics},
+		{"/api/repos/{name}/tokens", a.tokens},
+		{"/api/search", a.searchAll},
+		{"/api/repos/{name}/edges", a.listEdges},
+		{"/api/repos/{name}/audit", a.audit},
+		{"/api/repos/{name}/unblock", a.unblock},
+	}
+}
+
+// ReadPaths lists the read routes, for the test that every one has an MCP tool.
+func ReadPaths() []string {
+	var ps []string
+	for _, r := range (&api{}).reads() {
+		ps = append(ps, r.path)
+	}
+	return ps
 }

@@ -1,4 +1,4 @@
-module Charts exposing (viewBoard, viewEpics, viewFlow, viewMatrix, viewMetrics)
+module Charts exposing (kpi, panel, thousands, viewBoard, viewEpics, viewFlow, viewMatrix, viewMetrics)
 
 {-| The board-like views, the epics view and the charts. They take the message
 to send when a card is clicked, so they work for any program.
@@ -264,11 +264,11 @@ leadTime f =
 viewMatrix : (String -> msg) -> Maybe String -> List Bead -> Html msg
 viewMatrix select sel beads =
     div [ class "matrix" ]
-        (div [ class "mrow mhead" ] (div [ class "mcell mlabel" ] [ text "priority \\ effort" ] :: List.map (\b -> div [ class "mcell" ] [ text b ]) Agile.matrixBuckets)
+        (div [ class "mrow mhead" ] (div [ class "mcell mlabel" ] [ text "impact \\ effort" ] :: List.map (\b -> div [ class "mcell" ] [ text b ]) Agile.matrixBuckets)
             :: List.map
                 (\p ->
                     div [ class "mrow" ]
-                        (div [ class ("mcell mlabel p" ++ String.fromInt p) ] [ text ("P" ++ String.fromInt p) ]
+                        (div [ class "mcell mlabel" ] [ text (List.drop p Agile.matrixRows |> List.head |> Maybe.withDefault "") ]
                             :: List.map
                                 (\c ->
                                     div [ class ("mcell" ++ quick p c) ]
@@ -281,11 +281,11 @@ viewMatrix select sel beads =
         )
 
 
-{-| The corner worth doing first: important and small.
+{-| The corner worth doing first: frees work and is small.
 -}
 quick : Int -> Int -> String
 quick p c =
-    if p <= 1 && (c == 1 || c == 2) then
+    if p <= 2 && (c == 1 || c == 2) then
         " quickwin"
 
     else

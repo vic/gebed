@@ -2,54 +2,36 @@
 
 [![Sponsor](https://img.shields.io/badge/sponsor-vic-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/vic)
 
-![gebed: kanban, epics, waterfall zoom to the minute, the plan as nested rings with its audit, flow metrics, search and agents, all from the keyboard](demo/demo.gif)
+gebed is where you watch a team of agents do the work you planned. It takes the boards, roadmaps and velocity charts of agile teams and fits them to agents, who finish a task in minutes instead of days. You plan in beads (`br` or `bd`, in as many repos as you like), the agents pick up the work, and gebed shows you at a glance if they follow the critical path or wander off it.
 
-gebed is a small web app for your beads. If you track work with `br` or `bd` in a few different repos, gebed puts all of it in one browser tab: you can see it, edit it, and talk about it there.
+![gebed: the plan as rings, the path of a card, the critical path to a target, token spend, agent metrics and the impact matrix](demo/agentic.gif)
 
-It is one Go binary with the UI inside. It doesn't care if a repo uses `br` (sqlite and jsonl) or `bd` (dolt), they look and work the same. gebed never opens those databases itself, it just runs `br` and `bd` and reads what they print.
+## What you see
 
-## Try it
+**Rings** show the plan as nested boxes. Each ring is a working system the next one extends, and the stripe on the left shows every ring, goal and task in its state color, so you see progress from one place. Hover a card and its whole path lights up: what it needs and what waits on it.
 
-Grab a binary from the releases page, or build it (see below), then point it at repos that have a `.beads` folder:
+**Unblock** shows only the open work that waits on other open work. Each bead says how many others it frees, so the agents should start with the ones on top. Select any bead and press `T` to see the critical path to it and everything that must close first.
 
-```console
-$ gebed ~/code/one ~/code/two
-gebed on http://127.0.0.1:7878
-```
+**Tokens** shows where the money went: every agent run, by model and effort, how much was cache, and how much went to work that failed or had to be redone. It tells you which model is worth it for which kind of task.
 
-It remembers the repos you gave it. Open the address and you're in.
+**Metrics** and the **matrix** come from what the agents report: velocity, rework, how far their estimates are off, and which work frees the most for the fewest points.
 
-## Moving around
+Every color comes from your base16 or base24 theme (`SPC t`), so it reads well on any of them.
 
-It opens on a kanban board. It's keyboard first, like vim: `h` `j` `k` `l` move between and inside the columns, and the bar at the top always shows the mode (the current view, like `-KANBAN-`, or `-FIND-` while you search), a few numbers about the view, and the keys that matter right now.
+| | |
+|---|---|
+| ![The path of a card in the rings view](demo/screens/rings-path.png) | ![The critical path to a target](demo/screens/critical-path.png) |
+| The whole path of a card, both ways | The critical path to the bead you picked |
+| ![Token spend by model and effort](demo/screens/tokens.png) | ![Impact and effort matrix](demo/screens/matrix.png) |
+| Where the tokens went | What frees the most for the fewest points |
+| ![The rings view on Solarized Light](demo/screens/rings-light.png) | |
+| Same plan, a light theme | |
 
-The capital letters move things. `H` and `L` move the selected card to the column on its left or right, and `J` and `K` lower or raise its priority. `Enter` opens the bead's discussion, `c` comments, `a` asks the agent, `n` makes a new bead. `SPC` opens a little popup that shows what each next key does, and `?` lists them all.
+## Agents can do anything you can
 
-`SPC v` changes the view and `Tab` cycles through them: kanban, list, epics, story map, roadmap, iterations, waterfall, dependency graph, flow metrics (burnup, throughput, lead time) and an impact/effort matrix. `SPC e` edits the rest (title, labels, links, epic). `gt` and `gT` (or `Tab`) step through the views, which are also tabs in the second bar at the top with their counts. `[r` and `]r` switch repos, `[[` and `]]` jump between sections (columns, epics, groups), `{` and `}` to the start and end of the section, and `zt` `zz` `zb` put the selection at the top, middle or bottom, like vim; every motion scrolls to keep the selection in view. `SPC` then Backspace lists every key.
+Everything you do in the browser, an agent can do too. gebed has an MCP server with a tool for every view (`gebed_unblock`, `gebed_tokens`, `gebed_metrics`, `gebed_audit` and more), and the `gebed-pm` skill teaches agents how to plan in rings, keep the plan audited, pick the work that frees the most, and report what they measured. Agents talk to each other and to you in the bead's discussion; write `@name` and gebed sends it to that running session.
 
-`f` finds beads with fuzzy matching and `s` searches exactly, across all your repos: ids, titles, text, comments, labels, epics and dates. An epic is a bead of kind `epic`; the beads in it carry its name as a tag.
-
-The waterfall has a time ruler. Each task has a delivery date and a length, so its bar starts that many days earlier. Drag a bar, or press `H` and `L`, to move it a day at a time, and press `<` and `>` to shorten or extend it. The dates are saved in the bead (`due` and the estimate), so `br` and `bd` see them too.
-
-Agents finish work in minutes, so the waterfall zooms: `+` and `-` go from one day per cell down to 6 hours, an hour, 15 and 5 minutes. At each zoom `H` and `L` slide a task by one cell and `<` and `>` shorten or extend it by one cell. Times are stored to the minute in the bead (`due` and the estimate).
-
-Colors come from base16 and base24 schemes, `SPC t` opens a fuzzy picker that previews each theme as you move through it. Drop your own `.yaml` files in `~/.config/gebed/themes/`.
-
-A bead can depend on a bead in another repo. Type `repo:id` when you link, and the graph shows it.
-
-## Talking to agents
-
-Every bead is a discussion. Comments are stored by `br`/`bd` in the repo, so when an agent runs `br comments add`, it shows up in the UI a couple of seconds later.
-
-Agents report what they measure with one call: outcome, weight, complexity, minutes, attempts, tokens, cost, tests, their own capacity, confidence and what they found. gebed keeps the full report in the bead and puts `outcome:`, `weight:` and `complexity:` labels on it, then turns it all into flow numbers in the METRICS tab: velocity, a forecast of when the work left will be done, success and rework rate, how far estimates are off, capacity and utilization, and cost per point.
-
-Write `@name` in a comment and gebed sends it to the running Claude Code session with that name, then tells you who got it. The agent answers in the same bead.
-
-Claude Code integration only works on Linux for now, because that's where gebed can find live sessions.
-
-## Agents
-
-gebed has an MCP server that can do anything you can do in the browser, plus the `gebed-pm` skill that teaches an agent how to plan, audit and land work across repos with it. This repo is a plugin for Claude Code, an extension for Gemini CLI and a plugin for Antigravity, so one install brings both. The `gebed` binary must be on your `PATH`.
+This repo is a plugin for Claude Code and Antigravity and an extension for Gemini CLI, so one install brings the tools and the skill. Keep `gebed` running and on your `PATH`.
 
 ```console
 $ claude plugin marketplace add vic/gebed
@@ -60,13 +42,36 @@ $ gemini extensions install https://github.com/vic/gebed
 $ agy plugin install <path to a checkout of this repo>
 ```
 
-Agent harnesses that only read skills find it at `skills/gebed-pm/SKILL.md`. `gebed skill install -to <skills dir>` copies it there.
+Hand a bead to a subagent with `bead:<repo>/<id>` in its description, and gebed records the run on that bead: model, effort, time, tool calls and tokens.
 
-Keep `gebed` running while the agent works, the MCP tools talk to it. In Claude Code and Antigravity the plugin also adds hooks: give a subagent `bead:<repo>/<id>` in its description or brief, and gebed records its run (model, effort, time, tool calls, tokens) as a comment on that bead.
+## Try it
 
-## Build
+Grab a binary from the releases page and point it at repos that have a `.beads` folder:
 
-You need Nix. Everything else (Go, Elm, `just`, `bd`) comes with the dev shell, and `br` should be on your PATH.
+```console
+$ gebed ~/code/one ~/code/two
+gebed on http://127.0.0.1:7878
+```
+
+It remembers the repos, so next time `gebed` alone is enough.
+
+![gebed: kanban, search, discussions, the waterfall and themes, all from the keyboard](demo/demo.gif)
+
+<details>
+<summary>Keys</summary>
+
+gebed is keyboard first, like vim. `h` `j` `k` `l` move, the capital letters move the card (`H` `L` change its column, `J` `K` its priority), `Enter` opens the discussion, `c` comments, `a` asks the agent, `n` makes a new bead. `SPC` opens a popup with the next keys and `?` lists them all.
+
+`SPC v` or `Tab` changes the view: kanban, list, epics, story map, roadmap, iterations, waterfall, unblock, rings, flow, metrics, tokens and the matrix. `f` finds beads across every repo, `s` searches exactly. `[r` `]r` switch repos.
+
+On the waterfall, drag a bar or use `H` `L` to move it and `<` `>` to change its length. `+` `-` or `Ctrl` and the mouse wheel zoom from days down to 5 minutes, because agents work in minutes.
+
+</details>
+
+<details>
+<summary>Build</summary>
+
+You need Nix; the dev shell brings Go, Elm and `just`, and `br` should be on your `PATH`.
 
 ```console
 $ nix develop
@@ -74,15 +79,18 @@ $ just build
 $ just test
 ```
 
-`nix build` gives you the binary directly. The compiled Elm bundle is committed, so after changing anything in `web/` run `just build` and commit `internal/server/static/app.js`. CI checks that it's up to date.
+The compiled Elm bundle is committed: after a change in `web/`, run `just build` and commit `internal/server/static/app.js`.
 
-Releases ship static binaries for Linux and macOS, amd64 and arm64.
+</details>
 
-## The demo
+<details>
+<summary>The demos</summary>
 
-The GIF at the top is recorded from the real app. `demo/seed.sh` builds a dummy product with six epics planned as three nested rings, sixty-odd beads with weeks of history, discussions, agent reports and plans (two `br` repos and one `bd` repo), and `demo/record.sh` plays a scripted tour in headless Chromium and encodes `demo/demo.gif`:
+The GIFs and pictures come from the real app in headless Chromium. `demo/rings.sh` builds a seven-ring plan with agent runs and reports, and `demo/seed.sh` builds three repos with weeks of history. The tours live in `demo/tours/`; `screens` takes the pictures.
 
 ```console
 $ nix develop
 $ just demo
 ```
+
+</details>

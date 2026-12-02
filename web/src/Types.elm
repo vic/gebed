@@ -17,6 +17,7 @@ module Types exposing
     , repoDecoder
     , sessionDecoder
     , statusLabel
+    , weightOf
     )
 
 import Json.Decode as D exposing (Decoder)
@@ -127,6 +128,7 @@ type alias Bead =
     , labels : List String
     , depCount : Int
     , dependentCount : Int
+    , frees : Int
     , deps : List Dep
     , due : String
     , estDays : Int
@@ -172,6 +174,7 @@ beadDecoder =
         |> andMap (D.field "labels" (D.list D.string))
         |> andMap (D.field "depCount" D.int)
         |> andMap (D.field "dependentCount" D.int)
+        |> andMap (D.oneOf [ D.field "frees" D.int, D.succeed 0 ])
         |> andMap (D.field "deps" (D.list depDecoder))
         |> andMap (D.field "due" D.string)
         |> andMap (D.field "estDays" D.int)
@@ -279,3 +282,10 @@ hitDecoder =
         (D.field "status" D.string)
         (D.field "field" D.string)
         (D.field "snippet" D.string)
+
+
+{-| The planned size in points: the `weight:N` label, 0 when none is set.
+-}
+weightOf : Bead -> Int
+weightOf b =
+    b.labels |> List.filter (String.startsWith "weight:") |> List.head |> Maybe.andThen (String.dropLeft 7 >> String.toInt) |> Maybe.withDefault 0

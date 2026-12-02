@@ -20,6 +20,7 @@ bead id dueMs estMin =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = ""
     , estDays = 0

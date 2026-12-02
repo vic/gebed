@@ -161,4 +161,40 @@ for k in olap dash r6; do upd "$k" -s deferred; done
 upd r2 --add-label=wave:3
 upd r3 --add-label=wave:3
 
+
+# agent runs and reports, so the tokens and metrics views have data: what the
+# gebed hook writes after a subagent run, and what the agent reports at the end
+# key|model|effort|days ago|in|out|cache write|cache read|outcome|attempts|weight
+run() {
+  at=$(date -u -d "$4 days ago 10:00" +%Y-%m-%dT%H:%M:%SZ)
+  usage="{\"in\":$5,\"out\":$6,\"cacheWrite\":$7,\"cacheRead\":$8}"
+  br comments add "$(id "$1")" "run: {\"agent\":\"a-$1\",\"harness\":\"claude\",\"model\":\"$2\",\"effort\":\"$3\",\"start\":\"$at\",\"tokens\":$(($5 + $6 + $7 + $8)),\"usage\":$usage}
+claude · $2 · $3" --json >/dev/null
+}
+report() {
+  br comments add "$(id "$1")" "report: {\"agent\":\"a-$1\",\"outcome\":\"$2\",\"weight\":$4,\"attempts\":$3,\"tokens\":$5}" --json >/dev/null
+}
+while IFS='|' read -r k model effort ago in out cw cr outcome attempts w; do
+  [ -z "$k" ] && continue
+  run "$k" "$model" "$effort" "$ago" "$in" "$out" "$cw" "$cr"
+  [ -n "$outcome" ] && report "$k" "$outcome" "$attempts" "$w" $((in + out + cw + cr))
+done <<'EOF'
+wal-a|claude-sonnet-5-5|medium|20|18000|6000|40000|120000|success|1|3
+wal-b|claude-haiku-5-5|low|18|9000|3000|20000|60000|success|1|2
+wal-c|claude-sonnet-5-5|medium|16|30000|9000|60000|90000||
+wal-c|claude-opus-5-5|high|15|40000|14000|80000|240000|success|2|5
+sst-a|claude-sonnet-5-5|medium|14|22000|7000|45000|150000|success|1|3
+sst-b|claude-haiku-5-5|low|12|8000|2500|15000|70000|success|1|2
+sst-c|claude-opus-5-5|high|9|60000|22000|120000|380000|success|1|8
+parse-a|claude-haiku-5-5|low|6|7000|2000|12000|50000|success|1|2
+plan-a|claude-sonnet-5-5|medium|4|26000|8000|50000|160000|success|1|5
+parse-b|claude-sonnet-5-5|medium|3|24000|8000|40000|140000|success|1|5
+parse-c|claude-haiku-5-5|low|2|6000|2000|14000|30000||
+parse-c|claude-haiku-5-5|low|2|6000|2000|14000|30000|failure|1|3
+parse-c|claude-sonnet-5-5|medium|1|15000|5000|30000|90000|success|3|3
+plan-b|claude-opus-5-5|high|1|50000|18000|90000|300000|partial|1|8
+raft-a|claude-opus-5-5|high|0|30000|10000|60000|120000||
+plan-c|claude-sonnet-5-5|medium|0|14000|4000|30000|60000||
+deploy-a|claude-haiku-5-5|low|0|5000|1500|10000|20000||
+EOF
 echo "built $DIR: $(br list --all --json | jq '.issues | length') beads in 7 rings"

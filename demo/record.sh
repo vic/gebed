@@ -2,10 +2,12 @@
 # Records demo/demo.gif: seeds the demo projects, starts gebed with a few fake
 # agent sessions, plays demo/record.mjs in headless Chromium, and encodes the GIF.
 #
-#   nix shell nixpkgs#libfaketime nixpkgs#ffmpeg nixpkgs#gifsicle -c demo/record.sh [OUT.gif [PROJECTS]]
+#   nix shell nixpkgs#libfaketime nixpkgs#ffmpeg nixpkgs#gifsicle -c demo/record.sh [OUT.gif [PROJECTS [TOUR]]]
 #
 # PROJECTS is a directory that demo/seed.sh already filled; without it the script
-# seeds a new one (about a minute).
+# seeds a new one (about a minute). TOUR is overview (default) or agentic; the
+# agentic tour plays on one repo that demo/rings.sh builds, and PROJECTS is that
+# repo when given.
 #
 # Run it from the repo root, inside `nix develop`. It never deletes anything: the
 # work directory is new each time, under the system temp directory.
@@ -13,6 +15,7 @@ set -eu
 
 OUT=${1:-demo/demo.gif}
 PROJECTS=${2:-}
+TOUR=${3:-overview}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 WORK=$(mktemp -d)
@@ -23,10 +26,17 @@ PIDS=""
 echo "work dir: $WORK"
 go build -o "$WORK/gebed" "$ROOT/cmd/gebed"
 
-if [ -z "$PROJECTS" ]; then
+if [ "$TOUR" = agentic ]; then
+  if [ -z "$PROJECTS" ]; then
+    PROJECTS=$WORK/rings
+    sh "$HERE/rings.sh" "$PROJECTS"
+  fi
+  REPOS=$PROJECTS
+elif [ -z "$PROJECTS" ]; then
   PROJECTS=$WORK/projects
   sh "$HERE/seed.sh" "$PROJECTS"
 fi
+[ "$TOUR" = agentic ] || REPOS="$PROJECTS/orbit $PROJECTS/orbit-infra $PROJECTS/orbit-web"
 
 # fake live agent sessions: a process that stays alive and a socket that listens
 mkdir -p "$WORK/claude/sessions" "$WORK/run/cc-socks" "$WORK/config" "$WORK/frames"
@@ -40,9 +50,10 @@ for name in impl ux infra mobile docs qa; do
     "$pid" "$name" "$name" "$WORK" "$name" >"$WORK/claude/sessions/$pid.json"
 done
 
+# shellcheck disable=SC2086 # REPOS is a list of directories
 XDG_RUNTIME_DIR="$WORK/run" XDG_CONFIG_HOME="$WORK/config" "$WORK/gebed" \
   -claude "$WORK/claude" -addr "127.0.0.1:$PORT" \
-  "$PROJECTS/orbit" "$PROJECTS/orbit-infra" "$PROJECTS/orbit-web" >"$WORK/gebed.log" 2>&1 &
+  $REPOS >"$WORK/gebed.log" 2>&1 &
 PIDS="$PIDS $!"
 
 chromium --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
@@ -53,7 +64,7 @@ sleep 3
 # shellcheck disable=SC2064
 trap "kill $PIDS 2>/dev/null || true" EXIT
 
-node "$HERE/record.mjs" "$CDP" "$PORT" "$WORK/frames"
+node "$HERE/record.mjs" "$CDP" "$PORT" "$WORK/frames" "./tours/$TOUR.mjs"
 
 echo "encoding"
 cd "$WORK/frames"

@@ -16,7 +16,7 @@ import Set exposing (Set)
 import Svg
 import Svg.Attributes as SA
 import Svg.Events
-import Types exposing (Bead, Edge)
+import Types exposing (Bead, Edge, weightOf)
 
 
 {-| Live state of a bead in a plan. See the gebed-pm skill, Rings.
@@ -132,6 +132,27 @@ type Role
     | Band
     | Card
     | Mini
+
+
+{-| A column of the progress stripe: rings hold goals, goals hold tasks.
+-}
+type Tier
+    = Ring
+    | Goal
+    | Task
+
+
+tierName : Tier -> String
+tierName t =
+    case t of
+        Ring ->
+            "ring"
+
+        Goal ->
+            "goal"
+
+        Task ->
+            "task"
 
 
 type alias Ctx =
@@ -561,6 +582,8 @@ type alias Filter msg =
     , toggleRing : String -> msg
     , togglePhase : String -> msg
     , clear : msg
+    , hovered : Maybe String
+    , hover : Maybe String -> msg
     }
 
 
@@ -670,6 +693,7 @@ view filter select sel problems beads edges =
             Svg.g
                 ([ SA.class
                     (cls
+                        ++ when (filter.hovered /= Nothing && b.role /= Band && onPath b.id) " onpath"
                         ++ (if sel == Just b.id then
                                 " current"
 
@@ -678,6 +702,8 @@ view filter select sel problems beads edges =
                            )
                     )
                  , Svg.Events.onClick (select b.id)
+                 , Svg.Events.onMouseOver (filter.hover (Just b.id))
+                 , Svg.Events.onMouseOut (filter.hover Nothing)
                  ]
                     ++ (if sel == Just b.id then
                             [ SA.id "sel" ]
@@ -728,19 +754,6 @@ view filter select sel problems beads edges =
 
         leavesOf id =
             List.filter (\k -> List.isEmpty (kidsOf k)) (subtree id)
-
-        weightOf bd =
-            bd.labels
-                |> List.filterMap
-                    (\x ->
-                        if String.startsWith "weight:" x then
-                            String.toInt (String.dropLeft 7 x)
-
-                        else
-                            Nothing
-                    )
-                |> List.head
-                |> Maybe.withDefault 0
 
         -- tags: the labels people read; ring, weight, stage and report labels
         -- already show as the badge, the points, the color and the stats
@@ -920,6 +933,65 @@ view filter select sel problems beads edges =
                 Mini ->
                     [ drawMini b ]
 
+        localNeeds =
+            local "blocks" (Set.fromList (List.map .id beads)) edges
+
+        dependents =
+            List.foldl (\e d -> push e.to e.from d) Dict.empty localNeeds
+
+        needed =
+            List.foldl (\e d -> push e.from e.to d) Dict.empty localNeeds
+
+        -- one step along needs from x, through every box that holds x, to the
+        -- beads on the other side and all the work inside them
+        step dir x =
+            List.concatMap (\a -> Dict.get a dir |> Maybe.withDefault [] |> List.concatMap subtree) (chain ctxAll.parent x)
+
+        closure dir frontier seen =
+            case frontier of
+                [] ->
+                    seen
+
+                x :: rest ->
+                    let
+                        new =
+                            List.filter (\k -> not (Set.member k seen)) (step dir x)
+                    in
+                    closure dir (new ++ rest) (List.foldl Set.insert seen new)
+
+        reach dir src =
+            let
+                first =
+                    List.concatMap (step dir) src
+            in
+            closure dir first (Set.fromList first)
+
+        -- hover shows the whole path of a card, both ways; else the selection
+        -- shows what flows from it
+        ( source, up, down ) =
+            case ( filter.hovered, sel ) of
+                ( Just h, _ ) ->
+                    ( Set.fromList (subtree h), reach needed (subtree h), reach dependents (subtree h) )
+
+                ( Nothing, Just s ) ->
+                    ( Set.fromList (subtree s), Set.empty, reach dependents (subtree s) )
+
+                ( Nothing, Nothing ) ->
+                    ( Set.empty, Set.empty, Set.empty )
+
+        touches set id =
+            List.any (\k -> Set.member k set) (subtree id)
+
+        flows ( need, needing ) =
+            (touches (Set.union source down) need && touches down needing)
+                || (touches up need && touches (Set.union source up) needing)
+
+        onPath id =
+            Set.member id source || Set.member id up || Set.member id down
+
+        drawnArrows =
+            arrows beads edges l.boxes
+
         link ( need, needing ) =
             case ( Dict.get need at, Dict.get needing at ) of
                 ( Just a, Just b ) ->
@@ -939,7 +1011,7 @@ view filter select sel problems beads edges =
                         in
                         [ Svg.path
                             [ SA.d ("M" ++ num x1 ++ "," ++ num y1 ++ " C" ++ num x1 ++ "," ++ num (y1 + bend) ++ " " ++ num x2 ++ "," ++ num (y2 - bend) ++ " " ++ num x2 ++ "," ++ num y2)
-                            , SA.class ("rk-edge " ++ phaseName (ph need))
+                            , SA.class ("rk-edge " ++ phaseName (ph need) ++ when (flows ( need, needing )) " flow")
                             , SA.markerEnd "url(#rk-arrow)"
                             ]
                             []
@@ -954,32 +1026,149 @@ view filter select sel problems beads edges =
                     [ Svg.path [ SA.d "M0,0 L10,5 L0,10 z", SA.class "rk-arrowhead" ] [] ]
                 ]
 
-        ( ctxAll, _ ) =
+        ( ctxAll, roots ) =
             context beads edges
 
         -- how many rings hold this ring: 0 for a top ring
         ringDepth id =
             List.length (List.filter (\c -> Set.member c ctxAll.rings) (chain ctxAll.parent id)) - 1
 
-        -- every ring of the plan, nested by indent; a click toggles its filter
-        ringList =
-            div [ class "rk-rings" ]
-                (div [ class "rk-lane" ] [ text ("Rings (" ++ num (List.length bands) ++ ")") ]
-                    :: List.map
-                        (\b ->
-                            div
-                                [ class ("rk-ring " ++ phaseName (boxPhase b.id) ++ on (List.member b.id filter.rings))
-                                , Html.Attributes.style "padding-left" (num (8 + 14 * ringDepth b.id) ++ "px")
-                                , Html.Attributes.title (titleOf b.id)
-                                , onClick (filter.toggleRing b.id)
-                                ]
-                                [ span [ class "rk-rbadge" ] [ text (Dict.get b.id badge |> Maybe.withDefault "") ]
-                                , span [ class "rk-rname" ] [ text (titleOf b.id) ]
-                                , span [ class "rk-rprog" ] [ text (progress b.id) ]
-                                ]
-                        )
-                        bands
+        boxAt =
+            Dict.fromList (List.map (\b -> ( b.id, b )) full.boxes)
+
+        -- children in the order the plan draws them
+        drawn ids =
+            List.filterMap (\k -> Dict.get k boxAt) ids |> List.sortBy (\b -> ( b.y, b.x )) |> List.map .id
+
+        -- the tasks of a goal, top to bottom; a goal without tasks is its own
+        leavesIn id =
+            case drawn (kidsOf id) of
+                [] ->
+                    [ id ]
+
+                ks ->
+                    List.concatMap leavesIn ks
+
+        taskRows id =
+            List.length (leavesIn id)
+
+        ringCols =
+            List.map (\b -> ringDepth b.id + 1) bands |> List.maximum |> Maybe.withDefault 0
+
+        -- (tier, first row, id): a ring spans its goals, a goal its tasks
+        cellsAt row id =
+            case Dict.get id boxAt |> Maybe.map .role of
+                Just Band ->
+                    ( Ring, row, id ) :: cellsUnder row id
+
+                Just Card ->
+                    ( Goal, row, id ) :: List.indexedMap (\i t -> ( Task, row + i, t )) (leavesIn id)
+
+                _ ->
+                    cellsUnder row id
+
+        stack row ids =
+            List.foldl (\k ( r, acc ) -> ( r + taskRows k, acc ++ cellsAt r k )) ( row, [] ) ids |> Tuple.second
+
+        cellsUnder row id =
+            stack row (drawn (kidsOf id))
+
+        cells =
+            stack 1 (drawn roots)
+
+        column tier id =
+            case tier of
+                Ring ->
+                    ringDepth id + 1
+
+                Goal ->
+                    ringCols + 1
+
+                Task ->
+                    ringCols + 2
+
+        ofTier t =
+            List.filterMap
+                (\( tier, _, id ) ->
+                    if tier == t then
+                        Just (boxPhase id)
+
+                    else
+                        Nothing
                 )
+                cells
+
+        summary label t =
+            let
+                ps =
+                    ofTier t
+
+                n p =
+                    List.length (List.filter ((==) p) ps)
+
+                parts =
+                    List.filterMap
+                        (\p ->
+                            if n p > 0 then
+                                Just (num (n p) ++ " " ++ phaseName p)
+
+                            else
+                                Nothing
+                        )
+                        [ Done, Verified, Verifying, Active, Ready, Waiting, Deferred, Blocked ]
+            in
+            div [ class "rk-hsum", Html.Attributes.title (label ++ ": " ++ String.join ", " parts) ]
+                [ text (label ++ " "), Html.b [] [ text (num (n Done + n Verified) ++ "/" ++ num (List.length ps)) ] ]
+
+        who id =
+            case Dict.get id byId |> Maybe.map .assignee of
+                Just a ->
+                    if a == "" then
+                        ""
+
+                    else
+                        " @" ++ a
+
+                Nothing ->
+                    ""
+
+        ringBadge id =
+            Dict.get id badge |> Maybe.withDefault ""
+
+        -- a ring shows its badge and toggles its filter; a goal or task is selected
+        cell ( tier, row, id ) =
+            let
+                ( tip, label, act ) =
+                    case tier of
+                        Ring ->
+                            ( ringBadge id ++ " · " ++ titleOf id ++ " · " ++ progress id ++ " goals done", ringBadge id, filter.toggleRing id )
+
+                        _ ->
+                            ( id ++ ": " ++ titleOf id ++ " [" ++ phaseName (boxPhase id) ++ "]" ++ who id, "", select id )
+            in
+            div
+                [ class ("rk-hc " ++ tierName tier ++ " " ++ phaseName (boxPhase id) ++ on (List.member id filter.rings || sel == Just id))
+                , Html.Attributes.style "grid-column" (num (column tier id))
+                , Html.Attributes.style "grid-row" (num row ++ " / span " ++ num (taskRows id))
+                , Html.Attributes.title tip
+                , onClick act
+                ]
+                [ text label ]
+
+        -- the old dag viewer's Rings/Goals/Tasks strip, stood on end: one row per
+        -- task, so each ring and goal lines up with the work under it
+        stripe =
+            div [ class "rk-hier" ]
+                [ summary "Rings" Ring
+                , summary "Goals" Goal
+                , summary "Tasks" Task
+                , div
+                    [ class "rk-htrack"
+                    , Html.Attributes.style "grid-template-columns" (String.repeat ringCols "26px " ++ "14px 10px")
+                    , Html.Attributes.style "grid-template-rows" ("repeat(" ++ num (List.length (ofTier Task)) ++ ", minmax(0, 1fr))")
+                    ]
+                    (List.map cell cells)
+                ]
 
         strip =
             div [ class "rk-strip" ]
@@ -994,6 +1183,13 @@ view filter select sel problems beads edges =
 
         isMini b =
             b.role == Mini
+
+        when cond name =
+            if cond then
+                name
+
+            else
+                ""
 
         on chosen =
             if chosen then
@@ -1010,7 +1206,7 @@ view filter select sel problems beads edges =
 
     else
         div [ class "rings" ]
-            [ ringList
+            [ stripe
             , div [ class "rk-pane", Html.Attributes.id "rkpane" ]
                 [ strip
                 , if List.isEmpty l.boxes then
@@ -1020,10 +1216,11 @@ view filter select sel problems beads edges =
                         ]
 
                   else
-                    Svg.svg [ SA.viewBox ("0 0 " ++ num l.w ++ " " ++ num l.h), SA.width "100%", SA.style ("max-width: " ++ num l.w ++ "px"), SA.class "rk-svg" ]
+                    Svg.svg [ SA.viewBox ("0 0 " ++ num l.w ++ " " ++ num l.h), SA.width "100%", SA.style ("max-width: " ++ num l.w ++ "px"), SA.class ("rk-svg" ++ when (List.any flows drawnArrows) " flowing" ++ when (filter.hovered /= Nothing) " pathing") ]
                         (arrowHead
                             :: List.concatMap draw (List.filter (not << isMini) l.boxes)
-                            ++ List.concatMap link (arrows beads edges l.boxes)
+                            ++ List.concatMap link (List.filter (not << flows) drawnArrows)
+                            ++ List.concatMap link (List.filter flows drawnArrows)
                             ++ List.concatMap draw (List.filter isMini l.boxes)
                         )
                 ]

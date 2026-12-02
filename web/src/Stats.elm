@@ -6,8 +6,9 @@ module Stats exposing (summary, tab)
 import Agile
 import Board
 import Keys exposing (View(..))
+import Layout
 import Timeline
-import Types exposing (Bead, Edge, Status(..), statusLabel)
+import Types exposing (Bead, Edge, Status(..), statusLabel, weightOf)
 
 
 count : (Bead -> Bool) -> List Bead -> Int
@@ -20,8 +21,8 @@ n k label =
     String.fromInt k ++ " " ++ label
 
 
-summary : Int -> Timeline.Clock -> View -> List Bead -> List Edge -> List String
-summary today clock view beads edges =
+summary : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> List String
+summary today clock view beads gating =
     case view of
         KanbanView ->
             n (List.length beads) "beads"
@@ -35,9 +36,9 @@ summary today clock view beads edges =
             ]
 
         GraphView ->
-            [ n (List.length beads) "nodes"
-            , n (List.length (List.filter (\e -> e.toRepo == "") edges)) "links"
-            , n (List.length (List.filter (\e -> e.toRepo /= "") edges)) "cross-repo"
+            [ n (List.length gating.gates) "waiting or holding up"
+            , n (List.length (List.filter (\x -> x.step == 0 && x.frees > 0) gating.gates)) "free others"
+            , n (List.length gating.critical) "critical"
             ]
 
         RingsView ->
@@ -74,10 +75,13 @@ summary today clock view beads edges =
         MetricsView ->
             [ n (outcomes beads) "reports", n (List.length (List.filter (\b -> weightOf b > 0) beads)) "weighed" ]
 
+        TokensView ->
+            []
+
         MatrixView ->
             let
                 quick =
-                    List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1 ]
+                    List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1, 2 ]
             in
             [ n (List.length (List.filter (\b -> b.status /= Closed) beads)) "open", n (List.length quick) "quick wins (P0-P1, up to 3 days)" ]
 
@@ -97,8 +101,8 @@ summary today clock view beads edges =
 
 {-| One number for a tab of the view bar: how much there is to see in that view.
 -}
-tab : Int -> Timeline.Clock -> View -> List Bead -> List Edge -> String
-tab today clock view beads edges =
+tab : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> String
+tab today clock view beads gating =
     let
         k =
             String.fromInt
@@ -111,7 +115,7 @@ tab today clock view beads edges =
             k (count (\b -> b.status /= Closed) beads)
 
         GraphView ->
-            k (List.length edges)
+            k (List.length gating.gates)
 
         RingsView ->
             k (count (\b -> List.member "ring" b.labels) beads)
@@ -137,8 +141,11 @@ tab today clock view beads edges =
         MetricsView ->
             k (outcomes beads)
 
+        TokensView ->
+            "$"
+
         MatrixView ->
-            k (List.length (List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1 ]))
+            k (List.length (List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1, 2 ]))
 
 
 {-| Beads an agent has reported an outcome on: they carry an outcome: label.
@@ -146,8 +153,3 @@ tab today clock view beads edges =
 outcomes : List Bead -> Int
 outcomes =
     List.length << List.filter (List.any (String.startsWith "outcome:") << .labels)
-
-
-weightOf : Bead -> Int
-weightOf b =
-    b.labels |> List.filter (String.startsWith "weight:") |> List.head |> Maybe.andThen (String.dropLeft 7 >> String.toInt) |> Maybe.withDefault 0

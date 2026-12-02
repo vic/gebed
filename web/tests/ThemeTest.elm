@@ -22,4 +22,18 @@ suite =
             \_ ->
                 Theme.defaultIndex [ scheme "base16" "3024" ]
                     |> Expect.equal 0
+        , test "a theme sets every palette entry and a shade for its variant" <|
+            \_ ->
+                let
+                    s =
+                        scheme "base16" "x"
+
+                    p =
+                        Dict.fromList [ ( "base00", "#000" ), ( "base0A", "#0a0" ) ]
+                in
+                ( Theme.css { s | palette = p }, Theme.css { s | palette = p, variant = "light" } )
+                    |> Expect.equal
+                        ( ":root{--base00:#000;--base0A:#0a0;--shade:var(--base01);}"
+                        , ":root{--base00:#000;--base0A:#0a0;--shade:var(--base04);}"
+                        )
         ]

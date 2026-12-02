@@ -1,13 +1,15 @@
 // Plays a scripted tour of gebed in headless Chromium and saves the frames.
 //
-//   node record.mjs CDP_PORT APP_PORT FRAMES_DIR
+//   node record.mjs CDP_PORT APP_PORT FRAMES_DIR [TOUR]
+//
+// TOUR is a module under demo/tours that plays the steps (default overview).
 //
 // The page gets two overlays: the keys being pressed and a one-line caption.
 // Frames are PNGs; frames.txt lists them with how long each was on screen, for
 // ffmpeg's concat demuxer.
 import fs from "node:fs";
 
-const [, , cdpPort, appPort, framesDir] = process.argv;
+const [, , cdpPort, appPort, framesDir, tourFile = "./tours/overview.mjs"] = process.argv;
 const W = 1280;
 const H = 720;
 const FRAME_MS = 110;
@@ -79,6 +81,11 @@ async function type(text, gap = 55) {
 }
 const ctrlEnter = () => press("Enter", 2);
 const run = (js) => send("Runtime.evaluate", { expression: js, returnByValue: true });
+// Save the page as demo/screens/<name>.png, for the README.
+const shot = async (name) => {
+  const r = await send("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(new URL(`./screens/${name}.png`, import.meta.url), Buffer.from(r.result.data, "base64"));
+};
 
 // Overlays live in the page, above the app, and never take mouse or keyboard input.
 async function installOverlays() {
@@ -155,6 +162,12 @@ async function click([x, y]) {
   await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
   await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
 }
+// Move the pointer to x,y without clicking: hover effects show.
+async function hover([x, y]) {
+  await run(`window.__ptr(${x}, ${y}, false)`);
+  await sleep(500);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+}
 const view = async () => (await run(`document.querySelector('.tab.current .tabname')?.textContent`)).result.result.value;
 
 // ------------------------------------------------------------------- tour
@@ -164,7 +177,7 @@ await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceSc
 await send("Page.navigate", { url: `http://127.0.0.1:${appPort}/` });
 // The server warms every repo in the background; asking for a search waits for it.
 await fetch(`http://127.0.0.1:${appPort}/api/search?mode=exact&q=token`);
-for (const name of ["orbit", "orbit-infra", "orbit-web"]) await fetch(`http://127.0.0.1:${appPort}/api/repos/${name}/metrics`);
+for (const { name } of await (await fetch(`http://127.0.0.1:${appPort}/api/repos`)).json()) await fetch(`http://127.0.0.1:${appPort}/api/repos/${name}/metrics`);
 await sleep(2500); // the app loads
 await installOverlays();
 
@@ -178,134 +191,8 @@ async function next(text, hold) {
 recording = true;
 const capturing = capture();
 
-await caption("gebed: every bead of every repo in one place. Kanban, with epics as tags and labels as chips");
-await sleep(3000);
-await keys("l j j h j l", 380);
-await caption("hjkl move around, like vim");
-await sleep(900);
-await keys("L", 300);
-await caption("HJKL move the card: open to in progress…");
-await sleep(1400);
-await keys("K", 300);
-await caption("…and K raises its priority");
-await sleep(1400);
-
-await caption("f: fuzzy find across every repo: ids, titles, text, comments, dates");
-await keys("f", 500);
-await type("tokrace");
-await sleep(1600);
-await press("Enter");
-await sleep(2200);
-await caption("The discussion lives in the bead, with the agent's own report");
-await sleep(3000);
-await keys("a", 600);
-await type("@impl what is left before this can merge?", 40);
-await caption("@name sends the message to the live Claude session");
-await sleep(500);
-await ctrlEnter();
-await sleep(2200);
-await press("Escape");
-await sleep(250);
-await press("Escape");
-await sleep(500);
-
-await caption("s: exact search finds text inside comments");
-await keys("s", 500);
-await type("maintenance window", 40);
-await sleep(1700);
-await press("Escape");
-await sleep(400);
-
-await next("Every view is a tab with its counts: gt, gT or Tab. List", 1700);
-await next("Epics: progress of each epic", 2200);
-await next("Story map: epics by priority", 2000);
-await next("Roadmap: now, next, later", 2000);
-await next("Iterations: weekly plan with capacity", 2000);
-await next("Waterfall: a time ruler. Drag or HJKL to re-plan", 2000);
-await caption("Agents finish in minutes, so + zooms from days down to 5 minutes");
-await keys("+ + +", 800);
-await sleep(1700);
-await caption("H and L slide a task, < and > shorten or extend it");
-await keys("L L", 600);
-await keys("> >", 600);
-await sleep(1000);
-await keys("H", 600);
-await sleep(900);
-await keys("0", 500);
-await sleep(900);
-
-await next("Dependency graph, with links across repos", 2400);
-await next("Rings: the plan as nested epics. A box is an epic, an arrow is a need", 3000);
-await caption("Every ring is a band in its state color, with stats, tags, Start and ETA");
-await sleep(3000);
-await caption("The audit checks the plan: this need is already given by a longer path");
-await sleep(2600);
-await caption("R0, then R1, then R2: each ring is a working system the next one extends");
-// scroll the whole plan in 8 steps, whatever its height
-const rest = (await run(`(() => { const p = document.querySelector('.rk-pane'); return p.scrollHeight - p.clientHeight; })()`)).result.result.value;
-for (let i = 0; i < 8; i++) {
-  await scrollPane(Math.ceil(rest / 8));
-  await sleep(600);
-}
-await sleep(600);
-await caption("The ring list filters the plan: click a ring to see only that ring");
-await click(await centerOf(`[...document.querySelectorAll('.rk-ring')][1]`));
-await sleep(2600);
-await caption("State pills filter too: only the active work in that ring");
-await click(await centerOf(`document.querySelector('.rk-key.active')`));
-await sleep(2600);
-await caption("clear brings the whole plan back");
-await click(await centerOf(`document.querySelector('.rk-clear')`));
-await sleep(1800);
-await caption("Click a card in the live queue: the plan scrolls to it");
-await click(await centerOf(`[...document.querySelectorAll('.rk-q')].find((e) => e.textContent.includes('Proration'))`));
-await sleep(2600);
-await caption("Double click any card to open its discussion");
-await doubleClick(await boxAt("Fix token refresh"));
-await sleep(3200);
-await hidePointer();
-await press("Escape");
-await sleep(500);
-await next("Flow: burnup, throughput, lead time", 2400);
-await next("Metrics from what agents report: velocity, forecast, success, rework, cost", 4200);
-await next("Impact and effort matrix", 2000);
-
-await caption("SPC opens a menu for everything: which-key");
-await keys("SPC", 900);
-await keys("v", 1300);
-await press("Escape");
-await sleep(250);
-await caption("SPC then Backspace lists every key");
-await keys("SPC Backspace", 400);
-await sleep(3000);
-await press("Escape");
-await sleep(300);
-
-await keys("SPC v k", 220);
-await caption("Several repos, br and bd side by side: ] r and [ r");
-await keys("] r", 300);
-await sleep(1600);
-await keys("] r", 300);
-await sleep(4200); // the bd repo takes longer to load
-await keys("[ r", 300);
-await keys("[ r", 300);
-await sleep(1200);
-
-await caption("SPC t: 612 base16 and base24 themes, fuzzy, with a live preview");
-await keys("SPC t", 300);
-await type("gruvbox", 70);
-await sleep(1000);
-for (const _ of [0, 1, 2]) {
-  await press("ArrowDown");
-  await sleep(900);
-}
-await press("Escape"); // Esc goes back to the theme you had
-await sleep(500);
-await keys("SPC v k", 220);
-await caption("All of it from the keyboard. Agents get the same power through MCP.");
-await sleep(3000);
-await caption("");
-await sleep(600);
+const tour = (await import(new URL(tourFile, import.meta.url))).default;
+await tour({ sleep, keys, type, press, ctrlEnter, run, caption, hidePointer, boxAt, doubleClick, scrollPane, centerOf, click, hover, view, next, shot });
 
 recording = false;
 await capturing;

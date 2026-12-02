@@ -19,6 +19,7 @@ bead id due days =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = due
     , estDays = days

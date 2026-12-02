@@ -29,6 +29,7 @@ type View
     | FlowView
     | MatrixView
     | MetricsView
+    | TokensView
     | RingsView
 
 
@@ -80,6 +81,7 @@ type Action
     | SetStatus String
     | SetPriority Int
     | Reopen
+    | Target
 
 
 type Entry
@@ -132,6 +134,7 @@ root =
     , leaf "l" "right" (Move Right)
     , leaf "H" "move card left" (Push -1)
     , leaf "L" "move card right" (Push 1)
+    , leaf "T" "unblock: critical path to selection (again: clear)" Target
     , leaf "J" "lower priority" (Bump 1)
     , leaf "K" "raise priority" (Bump -1)
     , leaf "<" "shorten task" (Stretch -1)
@@ -149,7 +152,7 @@ root =
             "view"
             [ leaf "l" "list" (Show ListView)
             , leaf "k" "kanban" (Show KanbanView)
-            , leaf "g" "dependency graph" (Show GraphView)
+            , leaf "g" "unblock: what gates the work" (Show GraphView)
             , leaf "w" "waterfall" (Show WaterfallView)
             , leaf "e" "epics" (Show EpicsView)
             , leaf "m" "story map" (Show StoryMapView)
@@ -158,6 +161,7 @@ root =
             , leaf "f" "flow metrics" (Show FlowView)
             , leaf "x" "impact/effort matrix" (Show MatrixView)
             , leaf "d" "agent metrics" (Show MetricsView)
+            , leaf "$" "tokenomics" (Show TokensView)
             , leaf "p" "plan rings" (Show RingsView)
             ]
         , group "e"
@@ -290,7 +294,7 @@ viewName v =
             "KANBAN"
 
         GraphView ->
-            "GRAPH"
+            "UNBLOCK"
 
         WaterfallView ->
             "WATERFALL"
@@ -315,6 +319,9 @@ viewName v =
 
         MetricsView ->
             "METRICS"
+
+        TokensView ->
+            "TOKENS"
 
         RingsView ->
             "RINGS"
@@ -361,6 +368,9 @@ barHints v =
 
         MetricsView ->
             [ ( "SPC v d", "metrics" ) ] ++ common
+
+        TokensView ->
+            [ ( "SPC v $", "tokens" ), ( "click", "select bead" ) ] ++ common
 
         RingsView ->
             [ ( "click", "select" ), ( "SPC v p", "rings" ) ] ++ common

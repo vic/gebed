@@ -33,6 +33,7 @@ bundle-fresh:
     cd web && elm make src/Main.elm --optimize --output=/tmp/gebed-app.js
     cmp /tmp/gebed-app.js internal/server/static/app.js
 
-# Re-record demo/demo.gif from the seeded demo projects (needs a few minutes)
+# Re-record demo/agentic.gif and demo/demo.gif from new demo repos (a few minutes each)
 demo:
-    nix shell nixpkgs#libfaketime nixpkgs#ffmpeg nixpkgs#gifsicle -c sh demo/record.sh demo/demo.gif
+    nix shell nixpkgs#libfaketime nixpkgs#ffmpeg nixpkgs#gifsicle nixpkgs#socat -c sh demo/record.sh demo/agentic.gif "" agentic
+    nix shell nixpkgs#libfaketime nixpkgs#ffmpeg nixpkgs#gifsicle nixpkgs#socat -c sh demo/record.sh demo/demo.gif

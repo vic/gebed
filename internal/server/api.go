@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"gebed/internal/dag"
 	"gebed/internal/model"
 	"gebed/internal/peer"
 	"gebed/internal/registry"
@@ -64,8 +65,11 @@ type beadJSON struct {
 	CloseReason    string     `json:"closeReason"`
 	DepCount       int        `json:"depCount"`
 	DependentCount int        `json:"dependentCount"`
-	Deps           []depJSON  `json:"deps"`
-	Epics          []epicJSON `json:"epics"`
+	// Frees is how many open beads wait on this one, directly or through others
+	// (see dag.Gates); 0 for a bead that holds nothing up.
+	Frees int        `json:"frees"`
+	Deps  []depJSON  `json:"deps"`
+	Epics []epicJSON `json:"epics"`
 	// Unix milliseconds, for the waterfall; ClosedMs is nil while the bead is open.
 	// Due is the delivery day (YYYY-MM-DD in the local zone, empty when unset); the
 	// planned start is Due minus EstDays. EstDays is 0 when no estimate is set.
@@ -216,9 +220,15 @@ func (a *api) listBeads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.warmDocs(repo, sn)
+	frees := map[string]int{}
+	for _, g := range dag.Gates(sn.beads, sn.edges, "").Gates {
+		frees[g.ID] = g.Frees
+	}
 	out := make([]beadJSON, 0, len(sn.beads))
 	for _, b := range sn.beads {
-		out = append(out, toJSON(b, sn.epics[b.ID.String()]))
+		j := toJSON(b, sn.epics[b.ID.String()])
+		j.Frees = frees[b.ID.String()]
+		out = append(out, j)
 	}
 	reply(w, http.StatusOK, out)
 }

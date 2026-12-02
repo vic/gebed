@@ -19,6 +19,7 @@ bead id status prio =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = ""
     , estDays = 0

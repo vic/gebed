@@ -22,6 +22,7 @@ bead id kind status prio =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = ""
     , estDays = 0
@@ -102,6 +103,15 @@ suite =
                 Agile.roadmapCols t [ bead "x" "task" Open 3 |> due "2026-11-20" 1 ]
                     |> List.map (\c -> ( c.title, ids c.beads ))
                     |> Expect.equal [ ( "Now", [ "x" ] ), ( "Next", [] ), ( "Later", [] ) ]
+        , test "roadmap: work that frees other work is Next, most freeing first" <|
+            \_ ->
+                let
+                    frees n b =
+                        { b | frees = n }
+                in
+                Agile.roadmapCols 0 [ bead "a" "task" Open 3 |> frees 1, bead "b" "task" Open 3 |> frees 4, bead "c" "task" Open 3 ]
+                    |> List.map (\c -> ( c.title, ids c.beads ))
+                    |> Expect.equal [ ( "Now", [] ), ( "Next", [ "b", "a" ] ), ( "Later", [ "c" ] ) ]
         , test "weekStart is the Monday" <|
             \_ ->
                 -- 2026-11-10 is a Tuesday; its Monday is 2026-11-09
@@ -165,17 +175,25 @@ suite =
                 in
                 (List.map .totalCreated f.weeks == List.sort (List.map .totalCreated f.weeks) && List.map .totalClosed f.weeks == List.sort (List.map .totalClosed f.weeks))
                     |> Expect.equal True
-        , test "matrix: priority row by effort column, open beads only" <|
+        , test "matrix: impact row (what a bead frees, then urgency) by points column, open beads only" <|
             \_ ->
                 let
+                    sized w f b =
+                        { b | labels = [ "weight:" ++ String.fromInt w ], frees = f }
+
                     bs =
-                        [ bead "q" "task" Open 0 |> due "2026-11-12" 1
-                        , bead "big" "task" Open 0 |> due "2026-11-12" 9
-                        , bead "done" "task" Closed 0 |> due "2026-11-12" 1
+                        [ bead "gate" "task" Open 3 |> sized 2 6
+                        , bead "gate2" "task" Open 3 |> sized 2 7
+                        , bead "big" "task" Open 3 |> sized 13 1
+                        , bead "urgent" "task" Open 0 |> sized 3 0
+                        , bead "rest" "task" Open 3
+                        , bead "done" "task" Closed 3 |> sized 2 9
                         ]
                 in
-                ( ids (Agile.matrixCell 0 1 bs), ids (Agile.matrixCell 0 4 bs), ids (Agile.matrixCell 1 1 bs) )
-                    |> Expect.equal ( [ "q" ], [ "big" ], [] )
+                ( ( ids (Agile.matrixCell 0 1 bs), ids (Agile.matrixCell 2 4 bs) )
+                , ( ids (Agile.matrixCell 3 2 bs), ids (Agile.matrixCell 4 0 bs) )
+                )
+                    |> Expect.equal ( ( [ "gate2", "gate" ], [ "big" ] ), ( [ "urgent" ], [ "rest" ] ) )
         , test "board-like views share columns, so h and l move the same way" <|
             \_ ->
                 [ KanbanView, StoryMapView, RoadmapView, IterationsView ]

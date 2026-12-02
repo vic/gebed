@@ -1,6 +1,6 @@
 {
   "name": "gebed",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Beads of many repos in one place: plan and audit nested ring DAGs, track live agent work, ask and report through the gebed MCP server.",
   "mcpServers": {
     "gebed": {

@@ -9,6 +9,7 @@ module Agile exposing
     , iterationCols
     , matrixBuckets
     , matrixCell
+    , matrixRows
     , percentile
     , progress
     , roadmapCols
@@ -24,7 +25,7 @@ import Board
 import Calendar
 import Keys exposing (View(..))
 import Schedule
-import Types exposing (Bead, Status(..), statusLabel)
+import Types exposing (Bead, Status(..), statusLabel, weightOf)
 
 
 {-| A board column: a title, a color name for CSS, a note under the title and
@@ -171,7 +172,8 @@ storyCols beads =
 -- ROADMAP
 
 
-{-| Now: being worked on or due within two weeks. Next: urgent or due within
+{-| Now: being worked on or due within two weeks. Next: work that frees other
+work (most freeing first), urgent, or due within
 six weeks. Later: everything else that is still open. Closed work is not shown.
 -}
 roadmapCols : Int -> List Bead -> List Col
@@ -187,7 +189,7 @@ roadmapCols today beads =
             b.status == InProgress || b.status == Blocked || (b.status == Open && (dueIn b |> Maybe.map (\n -> n <= 14) |> Maybe.withDefault False))
 
         isNext b =
-            b.priority <= 1 || (dueIn b |> Maybe.map (\n -> n <= 42) |> Maybe.withDefault False)
+            b.frees > 0 || b.priority <= 1 || (dueIn b |> Maybe.map (\n -> n <= 42) |> Maybe.withDefault False)
 
         now =
             List.filter isNow live
@@ -202,10 +204,10 @@ roadmapCols today beads =
             List.filter (not << isNext) rest
 
         col title accent note bs =
-            { title = title, accent = accent, note = note, beads = byPrio bs }
+            { title = title, accent = accent, note = note, beads = List.sortBy (\b -> ( negate b.frees, b.priority, b.id )) bs }
     in
     [ col "Now" "doing" "in progress, blocked, or due in 2 weeks" now
-    , col "Next" "open" "urgent, or due in 6 weeks" next
+    , col "Next" "open" "frees other work, urgent, or due in 6 weeks; most freeing first" next
     , col "Later" "other" "everything else still open" later
     ]
 
@@ -383,33 +385,63 @@ flow today beads =
 -- IMPACT / EFFORT MATRIX
 
 
-{-| Effort buckets, in days: none set, up to 1, 2 to 3, 4 to 7, 8 or more.
+{-| Impact rows: how much open work a bead frees (it waits on it, directly or
+through others), then urgency for the beads that free nothing.
 -}
-matrixBuckets : List String
-matrixBuckets =
-    [ "no estimate", "≤ 1 day", "2–3 days", "4–7 days", "8+ days" ]
+matrixRows : List String
+matrixRows =
+    [ "frees 5+", "frees 2–4", "frees 1", "urgent P0–P1", "the rest" ]
 
 
-bucketOf : Bead -> Int
-bucketOf b =
-    if b.estDays <= 0 then
+impactOf : Bead -> Int
+impactOf b =
+    if b.frees >= 5 then
         0
 
-    else if b.estDays <= 1 then
+    else if b.frees >= 2 then
         1
 
-    else if b.estDays <= 3 then
+    else if b.frees == 1 then
         2
 
-    else if b.estDays <= 7 then
+    else if b.priority <= 1 then
         3
 
     else
         4
 
 
-{-| The open beads of one cell: priority row (0 is most important) by effort column.
+{-| Effort columns, in planned points (the weight:N label).
+-}
+matrixBuckets : List String
+matrixBuckets =
+    [ "unweighed", "1–2 pts", "3–5 pts", "8 pts", "13+ pts" ]
+
+
+bucketOf : Bead -> Int
+bucketOf b =
+    let
+        w =
+            weightOf b
+    in
+    if w <= 0 then
+        0
+
+    else if w <= 2 then
+        1
+
+    else if w <= 5 then
+        2
+
+    else if w <= 8 then
+        3
+
+    else
+        4
+
+
+{-| The open beads of one cell, impact row by effort column, the most freeing first.
 -}
 matrixCell : Int -> Int -> List Bead -> List Bead
-matrixCell prio bucket beads =
-    beads |> List.filter (\b -> isOpen b && b.priority == prio && bucketOf b == bucket) |> List.sortBy .id
+matrixCell row bucket beads =
+    beads |> List.filter (\b -> isOpen b && impactOf b == row && bucketOf b == bucket) |> List.sortBy (\b -> ( negate b.frees, b.id ))

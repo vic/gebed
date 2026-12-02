@@ -72,6 +72,15 @@ var tools = []tool{
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/edges", nil} }},
 	{"gebed_audit", "Audit the ring plan of a repo: cycles, redundant needs, ring skips, backward needs, unrefined epics, status order, stale owners and orphans. An empty list means clean. Run it after every plan change.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/audit", nil} }},
+	{"gebed_unblock", "What gates the open work of a repo: every open bead that waits on, or holds up, another open bead (deferred ones left out), with step (how many open beads must close before it; 0 = it needs nothing open) and frees (how many open beads wait on it, directly or through others). Gates come most freeing first per step; critical is one longest chain. A task also waits on what its epics need, and a need on an epic waits on the open tasks inside it. With id, only that bead and what it waits on: what unlocks it.",
+		[]prop{repo, {"id", "string", "Optional bead id: answer only what unlocks this bead.", false}},
+		func(a args) call {
+			q := ""
+			if a.s("id") != "" {
+				q = "?id=" + url.QueryEscape(a.s("id"))
+			}
+			return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/unblock" + q, nil}
+		}},
 	{"gebed_links", "List every cross-repo link of every repo, each end resolved to its current title and status.", nil,
 		func(args) call { return call{"GET", "/api/links", nil} }},
 	{"gebed_sessions", "List the live Claude Code sessions that can receive a mention.", nil,
@@ -164,6 +173,8 @@ var tools = []tool{
 		}},
 	{"gebed_metrics", "Flow metrics of a repo, computed from beads and agent reports: velocity, forecast, success and rework rate, estimate accuracy, capacity, aging work, cost per point.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/metrics", nil} }},
+	{"gebed_tokens", "Token spend of a repo from agent runs and reports: total and by kind (input, output, cache write, cache read), cache hit, by model, effort, model x effort with success and tokens per point, by day, top beads, by epic, and waste on failed or retried work.", []prop{repo},
+		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/tokens", nil} }},
 	{"gebed_comment", "Add a comment to a bead's discussion. An @name in the text sends the comment to the live session with that name; the answer lists who received it.",
 		[]prop{repo, beadID, {"text", "string", "The comment. Mention an implementer with @name.", true}},
 		func(a args) call { return op("addComment", a, map[string]any{"id": a.s("id"), "text": a.s("text")}) }},

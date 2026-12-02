@@ -39,7 +39,16 @@ It must be on `:root`, not on one element: body and the page use the palette too
 -}
 css : Scheme -> String
 css s =
-    ":root{" ++ String.concat (List.map (\( k, v ) -> "--" ++ k ++ ":" ++ v ++ ";") (Dict.toList s.palette)) ++ "}"
+    ":root{"
+        ++ String.concat (List.map (\( k, v ) -> "--" ++ k ++ ":" ++ v ++ ";") (Dict.toList s.palette))
+        -- shadows fall on the page: darker than base00 on a dark theme, a mid tone on a light one
+        ++ (if s.variant == "light" then
+                "--shade:var(--base04);"
+
+            else
+                "--shade:var(--base01);"
+           )
+        ++ "}"
 
 
 {-| Indexes of the schemes whose name, variant and system hold the letters of

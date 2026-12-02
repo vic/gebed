@@ -1,9 +1,10 @@
 module LayoutTest exposing (suite)
 
 import Expect
+import Json.Decode as D
 import Layout
 import Test exposing (Test, describe, test)
-import Types exposing (Bead, Edge, Status(..))
+import Types exposing (Bead, Status(..))
 
 
 bead : String -> Int -> Maybe Int -> Bead
@@ -19,6 +20,7 @@ bead id created closed =
     , labels = []
     , depCount = 0
     , dependentCount = 0
+    , frees = 0
     , deps = []
     , due = ""
     , estDays = 0
@@ -32,54 +34,25 @@ bead id created closed =
     }
 
 
-edge : String -> String -> Edge
-edge from to =
-    { from = from, toRepo = "", to = to, kind = "blocks" }
-
-
-layerOf : String -> List Layout.Node -> Maybe Int
-layerOf id nodes =
-    nodes |> List.filter (\n -> n.bead.id == id) |> List.head |> Maybe.map .layer
-
-
 suite : Test
 suite =
     describe "Layout"
-        [ test "a chain gets one column per step" <|
+        [ test "the server's gating decodes and joins its beads, a column per step" <|
             \_ ->
                 let
-                    ns =
-                        Layout.layers [ bead "a" 0 Nothing, bead "b" 0 Nothing, bead "c" 0 Nothing ]
-                            [ edge "b" "a", edge "c" "b" ]
+                    json =
+                        """{"open":6,"gates":[{"id":"a","step":0,"frees":3},{"id":"gone","step":0,"frees":1},{"id":"b","step":1,"frees":1},{"id":"d","step":1,"frees":0},{"id":"c","step":2,"frees":0}],"needs":[["b","a"],["c","b"],["d","a"]],"critical":["a","b","c"]}"""
                 in
-                List.map (\i -> layerOf i ns) [ "a", "b", "c" ] |> Expect.equal [ Just 0, Just 1, Just 2 ]
-        , test "a bead takes the deepest dependency" <|
-            \_ ->
-                let
-                    ns =
-                        Layout.layers [ bead "a" 0 Nothing, bead "b" 0 Nothing, bead "c" 0 Nothing ]
-                            [ edge "b" "a", edge "c" "a", edge "c" "b" ]
-                in
-                layerOf "c" ns |> Expect.equal (Just 2)
-        , test "a cycle still ends" <|
-            \_ ->
-                Layout.layers [ bead "a" 0 Nothing, bead "b" 0 Nothing ] [ edge "a" "b", edge "b" "a" ]
-                    |> List.length
-                    |> Expect.equal 2
-        , test "cross-repo and related edges do not order" <|
-            \_ ->
-                let
-                    ns =
-                        Layout.layers [ bead "a" 0 Nothing, bead "b" 0 Nothing ]
-                            [ { from = "a", toRepo = "other", to = "x", kind = "blocks" }
-                            , { from = "b", toRepo = "", to = "a", kind = "related" }
-                            ]
-                in
-                List.map (\i -> layerOf i ns) [ "a", "b" ] |> Expect.equal [ Just 0, Just 0 ]
-        , test "every bead appears exactly once" <|
-            \_ ->
-                Layout.layers [ bead "a" 0 Nothing, bead "b" 0 Nothing, bead "c" 0 Nothing ] [ edge "c" "a" ]
-                    |> List.map (.bead >> .id)
-                    |> List.sort
-                    |> Expect.equal [ "a", "b", "c" ]
+                case D.decodeString Layout.gatingDecoder json of
+                    Ok g ->
+                        ( Layout.nodes (List.map (\i -> bead i 0 Nothing) [ "a", "b", "c", "d" ]) g |> List.map (\n -> ( n.bead.id, n.layer, n.row ))
+                        , ( g.needs, g.critical )
+                        )
+                            |> Expect.equal
+                                ( [ ( "a", 0, 0 ), ( "b", 1, 0 ), ( "d", 1, 1 ), ( "c", 2, 0 ) ]
+                                , ( [ ( "b", "a" ), ( "c", "b" ), ( "d", "a" ) ], [ "a", "b", "c" ] )
+                                )
+
+                    Err e ->
+                        Expect.fail (D.errorToString e)
         ]

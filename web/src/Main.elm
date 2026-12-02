@@ -7,6 +7,7 @@ import Browser.Dom as Dom
 import Browser.Events
 import Calendar
 import Charts
+import Dict
 import Html exposing (Html, div, li, node, span, text, textarea, ul)
 import Html.Attributes as A exposing (class, classList)
 import Html.Events exposing (onClick, onInput)
@@ -20,13 +21,16 @@ import Nav
 import Rings
 import Schedule
 import Scroll exposing (Place(..))
+import Set
 import Stats
 import Svg
 import Svg.Attributes as SA
+import Svg.Events
 import Task
 import Theme
 import Time
 import Timeline
+import Tokens
 import Types exposing (Bead, Comment, Delivery, Edge, Hit, Repo, Session, statusLabel)
 import Url
 import Widgets exposing (chips, dueText, prioBadge, statusClass)
@@ -75,6 +79,7 @@ type alias Model =
     , today : Int
     , drag : Maybe Drag
     , zoom : Int
+    , wheel : Float
     , offset : Int
     , nowMin : Int
     , focusMin : Maybe Int
@@ -91,6 +96,10 @@ type alias Model =
     , metrics : Maybe Metrics
     , edges : List Edge
     , problems : List Rings.Problem
+    , gating : Layout.Gating
+    , tokens : Maybe Tokens.Tokens
+    , target : Maybe String
+    , hover : Maybe String
     , ringFilter : List String
     , phaseFilter : List String
     }
@@ -137,6 +146,7 @@ type Msg
     | GotSessions (Result Http.Error (List Session))
     | GotEdges String (Result Http.Error (List Edge))
     | GotAudit String (Result Http.Error (List Rings.Problem))
+    | GotGating String (Result Http.Error Layout.Gating)
     | GotVersion String (Result Http.Error String)
     | OpDone (Result String OpResult)
     | RepoAdded (Result String String)
@@ -153,6 +163,7 @@ type Msg
     | GoView View
     | Open
     | GotMetrics String (Result Http.Error Metrics)
+    | GotTokens String (Result Http.Error Tokens.Tokens)
     | ZoomBy Int
     | Select String
     | ToggleRing String
@@ -169,6 +180,10 @@ type Msg
     | ThemeInput String
     | ThemeMove Int
     | ThemeConfirm
+    | ThemePick Int
+    | ClearTarget
+    | Hover (Maybe String)
+    | Wheel Float
     | ThemeCancel
     | NoOp
 
@@ -189,6 +204,7 @@ main =
                   , today = 0
                   , drag = Nothing
                   , zoom = Timeline.defaultZoom
+                  , wheel = 0
                   , offset = 0
                   , nowMin = 0
                   , focusMin = Nothing
@@ -205,6 +221,10 @@ main =
                   , metrics = Nothing
                   , edges = []
                   , problems = []
+                  , gating = Layout.empty
+                  , tokens = Nothing
+                  , target = Nothing
+                  , hover = Nothing
                   , ringFilter = []
                   , phaseFilter = []
                   }
@@ -335,6 +355,14 @@ getEdges name =
         }
 
 
+getGating : String -> Maybe String -> Cmd Msg
+getGating name target_ =
+    Http.get
+        { url = repoUrl name ("/unblock" ++ (target_ |> Maybe.map (\t -> "?id=" ++ Url.percentEncode t) |> Maybe.withDefault ""))
+        , expect = Http.expectJson (GotGating name) Layout.gatingDecoder
+        }
+
+
 getAudit : String -> Cmd Msg
 getAudit name =
     Http.get
@@ -429,10 +457,21 @@ visible : Model -> List Bead
 visible model =
     case model.beads of
         Ready bs ->
-            Nav.order model.today model.view bs
+            graphOr (List.map .bead << Layout.nodes bs) (Nav.order model.today model.view) model bs
 
         _ ->
             []
+
+
+{-| The unblock view moves only through the beads it draws, column by column.
+-}
+graphOr : (Layout.Gating -> a) -> (List Bead -> a) -> Model -> List Bead -> a
+graphOr inGraph other model bs =
+    if model.view == GraphView then
+        inGraph model.gating
+
+    else
+        other bs
 
 
 selected : Model -> Maybe Bead
@@ -488,13 +527,19 @@ refresh model =
                                 []
                        )
                     ++ (if model.view == GraphView then
-                            [ getEdges name ]
+                            [ getGating name model.target ]
 
                         else
                             []
                        )
                     ++ (if model.view == RingsView then
                             [ getEdges name, getAudit name ]
+
+                        else
+                            []
+                       )
+                    ++ (if model.view == TokensView then
+                            [ getTokens name ]
 
                         else
                             []
@@ -565,10 +610,40 @@ update msg model =
                     ( { model | finder = Nothing }, Cmd.none )
 
         ThemeInput q ->
-            ( previewTheme 0 { model | picker = Maybe.map (\p -> { p | query = q }) model.picker }, Cmd.none )
+            ( previewTheme 0 { model | picker = Maybe.map (\p -> { p | query = q }) model.picker }, showIn "theme-hits" 0 False "theme-sel" )
 
         ThemeMove d ->
-            ( previewTheme (Maybe.withDefault 0 (Maybe.map (\p -> p.sel + d) model.picker)) model, Cmd.none )
+            ( previewTheme (Maybe.withDefault 0 (Maybe.map (\p -> p.sel + d) model.picker)) model, showIn "theme-hits" 0 False "theme-sel" )
+
+        ThemePick i ->
+            ( previewTheme i model, focusThemePicker )
+
+        Hover h ->
+            ( { model | hover = h }, Cmd.none )
+
+        Wheel dy ->
+            let
+                acc =
+                    model.wheel + dy
+            in
+            -- a pinch or ctrl+wheel; one zoom step per notch of a mouse wheel
+            if abs acc >= 100 then
+                zoomBy
+                    (if acc < 0 then
+                        1
+
+                     else
+                        -1
+                    )
+                    { model | wheel = 0 }
+
+            else
+                ( { model | wheel = acc }, Cmd.none )
+
+        ClearTarget ->
+            ( { model | target = Nothing }
+            , model.current |> Maybe.map (\n -> getGating n Nothing) |> Maybe.withDefault Cmd.none
+            )
 
         ThemeConfirm ->
             ( { model | picker = Nothing }, Cmd.none )
@@ -584,6 +659,18 @@ update msg model =
 
         Open ->
             run OpenDetail model
+
+        GotTokens name result ->
+            case result of
+                Ok t ->
+                    if model.current == Just name then
+                        ( { model | tokens = Just t }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Err e ->
+                    ( { model | flash = Just ("tokens: " ++ httpError e) }, Cmd.none )
 
         GotMetrics name result ->
             if model.current /= Just name then
@@ -704,11 +791,21 @@ update msg model =
             else
                 ( model, Cmd.none )
 
+        GotGating name (Ok g) ->
+            if model.current == Just name then
+                ( { model | gating = g }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotGating _ (Err e) ->
+            ( { model | flash = Just ("unblock: " ++ httpError e) }, Cmd.none )
+
         GotAudit _ (Err e) ->
             ( { model | flash = Just ("audit: " ++ httpError e) }, Cmd.none )
 
         Pick name ->
-            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
+            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], gating = Layout.empty, tokens = Nothing, target = Nothing, ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
             , getBeads name
             )
 
@@ -987,7 +1084,7 @@ run action model =
                         Ready bs ->
                             let
                                 next =
-                                    { model | selId = Nav.step model.today model.view dir (Maybe.map .id (selected model)) bs }
+                                    { model | selId = graphOr (Nav.linear dir (Maybe.map .id (selected model)) << List.map .bead << Layout.nodes bs) (Nav.step model.today model.view dir (Maybe.map .id (selected model))) model bs }
                             in
                             case ( model.detail, next.selId ) of
                                 ( Just _, Just id ) ->
@@ -1115,10 +1212,13 @@ run action model =
             , Cmd.batch
                 [ case ( v, model.current ) of
                     ( GraphView, Just name ) ->
-                        getEdges name
+                        getGating name model.target
 
                     ( RingsView, Just name ) ->
                         Cmd.batch [ getEdges name, getAudit name ]
+
+                    ( TokensView, Just name ) ->
+                        getTokens name
 
                     ( MetricsView, Just name ) ->
                         getMetrics name
@@ -1194,6 +1294,24 @@ run action model =
 
         Reopen ->
             edit model (\b -> [ ( "op", E.string "reopen" ), ( "id", E.string b.id ) ])
+
+        Target ->
+            let
+                t =
+                    case selected model |> Maybe.map .id of
+                        Just id ->
+                            if model.target == Just id then
+                                Nothing
+
+                            else
+                                Just id
+
+                        Nothing ->
+                            Nothing
+            in
+            ( { model | target = t, view = GraphView }
+            , model.current |> Maybe.map (\n -> getGating n t) |> Maybe.withDefault Cmd.none
+            )
 
 
 {-| H and L on the roadmap: Now is in progress, Next is open, Later is deferred.
@@ -1455,16 +1573,19 @@ viewBodyWith model beads =
             [ viewList sel beads ]
 
         GraphView ->
-            [ viewGraph sel beads model.edges ]
+            [ viewGraph sel model.target beads model.gating ]
 
         RingsView ->
-            [ Rings.view { rings = model.ringFilter, phases = model.phaseFilter, toggleRing = ToggleRing, togglePhase = TogglePhase, clear = ClearFilter } Select sel model.problems beads model.edges ]
+            [ Rings.view { rings = model.ringFilter, phases = model.phaseFilter, toggleRing = ToggleRing, togglePhase = TogglePhase, clear = ClearFilter, hovered = model.hover, hover = Hover } Select sel model.problems beads model.edges ]
 
         WaterfallView ->
             [ viewWaterfall model sel beads ]
 
         MetricsView ->
             [ Charts.viewMetrics model.metrics ]
+
+        TokensView ->
+            [ Tokens.view (\i -> beads |> List.filter (\b -> b.id == i) |> List.head |> Maybe.map .title |> Maybe.withDefault i) Select sel model.tokens ]
 
         EpicsView ->
             [ Charts.viewEpics Select sel (Agile.epicGroups beads) ]
@@ -1642,55 +1763,63 @@ nodeH =
     44
 
 
-viewGraph : Maybe String -> List Bead -> List Edge -> Html Msg
-viewGraph sel beads edges =
+{-| What gates the work: only open beads that wait on, or hold up, other open
+beads. Column 0 is the work that can start now; in each column the bead that
+unblocks most is on top; one longest chain is lit as the critical path.
+-}
+viewGraph : Maybe String -> Maybe String -> List Bead -> Layout.Gating -> Html Msg
+viewGraph sel aimAt beads g =
     let
-        nodes =
-            Layout.layers beads edges
+        u =
+            { nodes = Layout.nodes beads g, gates = Dict.fromList (List.map (\t -> ( t.id, t.frees )) g.gates), critical = Set.fromList g.critical, open = g.open }
 
         x n =
             24 + n.layer * (nodeW + 50)
 
         y n =
-            24 + n.row * (nodeH + 16)
+            48 + n.row * (nodeH + 16)
 
         at id =
-            nodes |> List.filter (\n -> n.bead.id == id) |> List.head
+            u.nodes |> List.filter (\n -> n.bead.id == id) |> List.head
+
+        gate id =
+            Dict.get id u.gates |> Maybe.withDefault 0
+
+        crit id =
+            Set.member id u.critical
 
         width =
-            24 + (1 + (List.map .layer nodes |> List.maximum |> Maybe.withDefault 0)) * (nodeW + 50)
+            24 + (1 + (List.map .layer u.nodes |> List.maximum |> Maybe.withDefault 0)) * (nodeW + 50)
 
         height =
-            48 + (1 + (List.map .row nodes |> List.maximum |> Maybe.withDefault 0)) * (nodeH + 16)
+            72 + (1 + (List.map .row u.nodes |> List.maximum |> Maybe.withDefault 0)) * (nodeH + 16)
 
-        link e =
-            case ( e.toRepo, at e.to, at e.from ) of
-                ( "", Just target_, Just from ) ->
+        gating =
+            List.length (List.filter (\n -> n.layer == 0 && gate n.bead.id > 0) u.nodes)
+
+        on cond name =
+            if cond then
+                " " ++ name
+
+            else
+                ""
+
+        link ( from_, to_ ) =
+            case ( at to_, at from_ ) of
+                ( Just target_, Just from ) ->
                     let
-                        x1 =
-                            x target_ + nodeW
+                        ( x1, y1 ) =
+                            ( x target_ + nodeW, y target_ + nodeH // 2 )
 
-                        y1 =
-                            y target_ + nodeH // 2
-
-                        x2 =
-                            x from
-
-                        y2 =
-                            y from + nodeH // 2
+                        ( x2, y2 ) =
+                            ( x from, y from + nodeH // 2 )
 
                         mid =
                             String.fromInt ((x1 + x2) // 2)
                     in
                     [ Svg.path
                         [ SA.d ("M" ++ String.fromInt x1 ++ "," ++ String.fromInt y1 ++ " C" ++ mid ++ "," ++ String.fromInt y1 ++ " " ++ mid ++ "," ++ String.fromInt y2 ++ " " ++ String.fromInt x2 ++ "," ++ String.fromInt y2)
-                        , SA.class
-                            (if e.kind == "blocks" || e.kind == "parent-child" then
-                                "edge"
-
-                             else
-                                "edge soft"
-                            )
+                        , SA.class ("edge" ++ on (crit to_ && crit from_) "crit")
                         ]
                         []
                     ]
@@ -1698,38 +1827,97 @@ viewGraph sel beads edges =
                 _ ->
                     []
 
-        external n =
-            edges
-                |> List.filter (\e -> e.from == n.bead.id && e.toRepo /= "")
-                |> List.map (\e -> "→ " ++ e.toRepo ++ ":" ++ e.to)
-                |> String.join "  "
-
         node n =
-            Svg.g []
-                [ Svg.rect
+            Svg.g [ Svg.Events.onClick (Select n.bead.id), SA.class "gn" ]
+                ([ Svg.rect
                     [ SA.x (String.fromInt (x n))
                     , SA.y (String.fromInt (y n))
                     , SA.width (String.fromInt nodeW)
                     , SA.height (String.fromInt nodeH)
-                    , SA.class
-                        (if sel == Just n.bead.id then
-                            "gnode current"
-
-                         else
-                            "gnode"
-                        )
+                    , SA.class ("gnode" ++ on (sel == Just n.bead.id) "current" ++ on (crit n.bead.id) "crit" ++ on (gate n.bead.id > 0) "gate")
                     ]
                     []
-                , Svg.text_ [ SA.x (String.fromInt (x n + 8)), SA.y (String.fromInt (y n + 17)), SA.class "gid" ]
+                 , Svg.text_ [ SA.x (String.fromInt (x n + 8)), SA.y (String.fromInt (y n + 17)), SA.class "gid" ]
                     [ Svg.text (n.bead.id ++ "  " ++ statusLabel n.bead.status) ]
-                , Svg.text_ [ SA.x (String.fromInt (x n + 8)), SA.y (String.fromInt (y n + 33)), SA.class "gtitle" ]
-                    [ Svg.text (String.left 28 n.bead.title) ]
-                , Svg.text_ [ SA.x (String.fromInt (x n + 8)), SA.y (String.fromInt (y n + nodeH + 11)), SA.class "gext" ]
-                    [ Svg.text (external n) ]
-                ]
+                 , Svg.text_ [ SA.x (String.fromInt (x n + 8)), SA.y (String.fromInt (y n + 33)), SA.class "gtitle" ]
+                    [ Svg.text (String.left 26 n.bead.title) ]
+                 ]
+                    ++ (if gate n.bead.id > 0 then
+                            [ Svg.text_ [ SA.x (String.fromInt (x n + nodeW - 8)), SA.y (String.fromInt (y n + 17)), SA.class "ggate", SA.textAnchor "end" ]
+                                [ Svg.text ("frees " ++ String.fromInt (gate n.bead.id)) ]
+                            ]
+
+                        else
+                            []
+                       )
+                )
+
+        head l label =
+            Svg.text_ [ SA.x (String.fromInt (24 + l * (nodeW + 50))), SA.y "30", SA.class "ghead" ] [ Svg.text label ]
     in
-    Svg.svg [ SA.width (String.fromInt width), SA.height (String.fromInt height), SA.class "graph" ]
-        (List.concatMap link edges ++ List.map node nodes)
+    let
+        aim =
+            case aimAt of
+                Just t ->
+                    [ span [ class "gtarget", onClick ClearTarget ]
+                        [ text ("to " ++ t ++ " " ++ (beads |> List.filter (\b -> b.id == t) |> List.head |> Maybe.map (.title >> String.left 40) |> Maybe.withDefault "") ++ " ✕") ]
+                    ]
+
+                Nothing ->
+                    [ span [ class "dim" ] [ text "T on a bead: critical path to it" ] ]
+    in
+    if List.isEmpty u.nodes then
+        div [ class "empty" ]
+            ([ div [ class "dtitle" ] [ text "Nothing waits" ]
+             , div []
+                [ text
+                    (case aimAt of
+                        Just t ->
+                            t ++ " needs no open bead, so it can start now."
+
+                        Nothing ->
+                            "No open bead needs another open bead, so all " ++ String.fromInt u.open ++ " open beads can start in any order."
+                    )
+                ]
+             ]
+                ++ aim
+            )
+
+    else
+        div []
+            [ div [ class "gsum" ]
+                (text
+                    (String.fromInt (List.length u.nodes)
+                        ++ " of "
+                        ++ String.fromInt u.open
+                        ++ " open beads wait or hold others up · "
+                        ++ String.fromInt gating
+                        ++ " need nothing open and free others · critical path "
+                        ++ String.fromInt (Set.size u.critical)
+                        ++ " steps  "
+                    )
+                    :: aim
+                )
+            , Svg.svg [ SA.width (String.fromInt width), SA.height (String.fromInt height), SA.class "graph" ]
+                (head 0 "needs nothing open"
+                    :: List.map
+                        (\l ->
+                            head l
+                                ("after "
+                                    ++ String.fromInt l
+                                    ++ (if l == 1 then
+                                            " step"
+
+                                        else
+                                            " steps"
+                                       )
+                                )
+                        )
+                        (List.range 1 (List.map .layer u.nodes |> List.maximum |> Maybe.withDefault 0))
+                    ++ List.concatMap link g.needs
+                    ++ List.map node u.nodes
+                )
+            ]
 
 
 {-| The main pane. With no repos it says how to add one, so the page is never blank.
@@ -1886,7 +2074,7 @@ viewBar model =
                     ""
                 )
             ]
-        , span [ class "vstats" ] (List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) model.view (loadedBeads model) model.edges))
+        , span [ class "vstats" ] (List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) model.view (loadedBeads model) model.gating))
         , span [ class "hints" ]
             (List.map
                 (\( k, label ) -> span [ class "hint" ] [ span [ class "key" ] [ text k ], text (" " ++ label) ])
@@ -2065,7 +2253,7 @@ viewWaterfall model sel beads =
                     ]
                 ]
     in
-    div [ class "wf", A.id "wf", A.style "--cw" (String.fromInt cellW ++ "px") ]
+    div [ class "wf", A.id "wf", A.style "--cw" (String.fromInt cellW ++ "px"), Html.Events.preventDefaultOn "wheel" wheelZoom ]
         (div [ class "wrow wruler" ]
             [ span [ class "wlabel" ]
                 [ span [ class "zoomctl" ]
@@ -2188,7 +2376,7 @@ sectionsOf : Model -> List (List Bead)
 sectionsOf model =
     case model.beads of
         Ready bs ->
-            Nav.sections model.today model.view bs
+            graphOr (List.map (List.map .bead) << Layout.columns << Layout.nodes bs) (Nav.sections model.today model.view) model bs
 
         _ ->
             []
@@ -2257,7 +2445,7 @@ viewTabs model =
         tab v =
             div [ classList [ ( "tab", True ), ( "current", v == model.view ) ], onClick (GoView v) ]
                 [ span [ class "tabname" ] [ text (Keys.viewName v) ]
-                , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.edges) ]
+                , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.gating) ]
                 ]
     in
     div [ class "tabs" ] (List.map tab viewOrder)
@@ -2279,22 +2467,26 @@ scrolls in its own box, under a sticky ruler of 46px, and only vertically.
 -}
 reveal : View -> Cmd Msg
 reveal which =
-    let
-        ( container, pad ) =
-            case which of
-                WaterfallView ->
-                    ( "wf", 46 )
+    case which of
+        WaterfallView ->
+            showIn "wf" 46 False "sel"
 
-                RingsView ->
-                    ( "rkpane", 0 )
+        RingsView ->
+            showIn "rkpane" 0 True "sel"
 
-                _ ->
-                    ( "main", 0 )
-    in
+        _ ->
+            showIn "main" 0 True "sel"
+
+
+{-| Scroll container just enough to show the element with id target; across
+too when sideways is set.
+-}
+showIn : String -> Float -> Bool -> String -> Cmd Msg
+showIn container pad sideways elId =
     Task.map3 (\v box el -> ( v, box, el ))
         (Dom.getViewportOf container)
         (Dom.getElement container)
-        (Dom.getElement "sel")
+        (Dom.getElement elId)
         |> Task.andThen
             (\( v, box, el ) ->
                 let
@@ -2306,11 +2498,11 @@ reveal which =
                         el.element.x - box.element.x + v.viewport.x
                 in
                 Dom.setViewportOf container
-                    (if which == WaterfallView then
-                        v.viewport.x
+                    (if sideways then
+                        Scroll.into v.viewport.x 0 x el.element.width v.viewport.width 16
 
                      else
-                        Scroll.into v.viewport.x 0 x el.element.width v.viewport.width 16
+                        v.viewport.x
                     )
                     (Scroll.into v.viewport.y pad y el.element.height v.viewport.height 16)
             )
@@ -2506,7 +2698,15 @@ viewThemePicker model =
                     Theme.search p.query model.themes
 
                 row i s =
-                    div [ classList [ ( "hit", True ), ( "current", i == p.sel ) ] ]
+                    div
+                        ([ classList [ ( "hit", True ), ( "current", i == p.sel ) ], onClick (ThemePick i) ]
+                            ++ (if i == p.sel then
+                                    [ A.id "theme-sel" ]
+
+                                else
+                                    []
+                               )
+                        )
                         [ span [ class "hitid" ] [ text s.name ]
                         , span [ class "hitfield" ] [ text (s.system ++ " " ++ s.variant) ]
                         ]
@@ -2530,7 +2730,7 @@ viewThemePicker model =
                         , Html.Events.on "keydown" themeKeys
                         ]
                         []
-                    , div [ class "hits" ]
+                    , div [ class "hits", A.id "theme-hits" ]
                         (if List.isEmpty hits then
                             [ div [ class "dim hitnone" ] [ text "no theme matches" ] ]
 
@@ -2585,7 +2785,7 @@ focusFinder =
 
 viewOrder : List View
 viewOrder =
-    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, RingsView, FlowView, MetricsView, MatrixView ]
+    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, RingsView, FlowView, MetricsView, TokensView, MatrixView ]
 
 
 {-| gt, gT, Tab, [v and ]v: the view `d` steps along viewOrder, wrapping around.
@@ -2686,3 +2886,27 @@ loadedBeads model =
 
         _ ->
             []
+
+
+{-| Ctrl+wheel and a trackpad pinch (which browsers send as a wheel event with
+ctrlKey) zoom the timeline; a plain wheel still scrolls.
+-}
+wheelZoom : D.Decoder ( Msg, Bool )
+wheelZoom =
+    D.field "ctrlKey" D.bool
+        |> D.andThen
+            (\ctrl ->
+                if ctrl then
+                    D.field "deltaY" D.float |> D.map (\dy -> ( Wheel dy, True ))
+
+                else
+                    D.fail "scroll"
+            )
+
+
+getTokens : String -> Cmd Msg
+getTokens name =
+    Http.get
+        { url = repoUrl name "/tokens"
+        , expect = Http.expectJson (GotTokens name) Tokens.decoder
+        }

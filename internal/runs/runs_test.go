@@ -13,9 +13,9 @@ func at(s int) time.Time { return t0.Add(time.Duration(s) * time.Second) }
 
 // transcript repeats message m1 once per content block, as Claude Code writes it.
 const transcript = `{"type":"user","message":{"content":"x"}}
-{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":0}}}
-{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":100,"cache_read_input_tokens":0}}}
-{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5-5","usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":100}}}`
+{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":60,"cache_read_input_tokens":0}}}
+{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":60,"cache_read_input_tokens":0}}}
+{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5-5","usage":{"input_tokens":2,"output_tokens":3,"cache_creation_input_tokens":0,"cache_read_input_tokens":140}}}`
 
 func files(p string) ([]byte, error) {
 	if p == "/t.jsonl" {
@@ -46,9 +46,9 @@ func events(t *testing.T, raws ...string) []Event {
 }
 
 func TestTokensCountsEachMessageOnce(t *testing.T) {
-	n, m := Tokens([]byte(transcript))
-	if n != 115+105 || m != "claude-sonnet-5-5" {
-		t.Fatalf("got %d %q", n, m)
+	u, m := Tokens([]byte(transcript))
+	if u != (Usage{In: 12, Out: 8, CacheW: 60, CacheR: 140}) || u.Total() != 220 || m != "claude-sonnet-5-5" {
+		t.Fatalf("got %+v %q", u, m)
 	}
 }
 
@@ -87,7 +87,7 @@ func TestBookJoinsEveryOrder(t *testing.T) {
 			continue
 		}
 		r := got[0]
-		if r.Repo != "gebed" || r.Bead != "gebed-e1b" || r.Agent != "a1" || r.Tokens != 220 ||
+		if r.Repo != "gebed" || r.Bead != "gebed-e1b" || r.Agent != "a1" || r.Usage.Total() != 220 ||
 			r.Model != "claude-sonnet-5-5" || r.Effort != "medium" || !r.Started.Equal(t0) || !r.End {
 			t.Errorf("%s: %+v", name, r)
 		}
@@ -151,9 +151,33 @@ func TestComment(t *testing.T) {
 	for _, e := range events(t, pre, stop, postFg) {
 		r, _ = b.Add(e)
 	}
-	want := `run: {"agent":"a1","harness":"claude","model":"claude-sonnet-5-5","effort":"medium","start":"2026-12-01T10:00:00Z","end":"2026-12-01T10:00:20Z","durationMs":48211,"toolCalls":7,"tokens":220}` +
+	want := `run: {"agent":"a1","harness":"claude","model":"claude-sonnet-5-5","effort":"medium","start":"2026-12-01T10:00:00Z","end":"2026-12-01T10:00:20Z","durationMs":48211,"toolCalls":7,"tokens":220,"usage":{"in":12,"out":8,"cacheWrite":60,"cacheRead":140}}` +
 		"\nclaude · claude-sonnet-5-5 · medium · 48s · 7 tool calls · 220 tokens"
 	if r.Comment() != want {
 		t.Fatalf("got\n%s\nwant\n%s", r.Comment(), want)
+	}
+}
+
+func TestParse(t *testing.T) {
+	b := NewBook()
+	var r Run
+	for _, e := range events(t, pre, stop, postFg) {
+		r, _ = b.Add(e)
+	}
+	got, ok := Parse(r.Comment())
+	want := Record{Agent: "a1", Harness: "claude", Model: "claude-sonnet-5-5", Effort: "medium",
+		Start: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), DurationMs: 48211, ToolCalls: 7, Tokens: 220,
+		Usage: Usage{In: 12, Out: 8, CacheW: 60, CacheR: 140}}
+	if !ok || got != want || got.Total() != 220 {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	if _, ok := Parse("hello"); ok {
+		t.Fatal("plain comment parsed")
+	}
+	if _, ok := Parse("run: {bad"); ok {
+		t.Fatal("bad json parsed")
+	}
+	if old, _ := Parse(`run: {"tokens":9}`); old.Total() != 9 {
+		t.Fatal("old total lost")
 	}
 }

@@ -1,4 +1,4 @@
-module Nav exposing (edge, order, section, sections, step)
+module Nav exposing (edge, linear, order, section, sections, step)
 
 {-| Moving the selection with h j k l. The selection is a bead id, so it
 survives a reload and follows a card that changes column.
@@ -31,6 +31,9 @@ order today view beads =
         ( MetricsView, _ ) ->
             []
 
+        ( TokensView, _ ) ->
+            []
+
         ( FlowView, _ ) ->
             []
 
@@ -57,32 +60,36 @@ view is selected.
 -}
 step : Int -> View -> Dir -> Maybe String -> List Bead -> Maybe String
 step today view dir sel beads =
-    let
-        flat =
-            order today view beads
+    case ( sel, Agile.columnsFor today view beads ) of
+        ( Just id, Just cols ) ->
+            if List.any (List.any (\b -> b.id == id) << .beads) cols then
+                kanban dir id (List.map .beads cols)
 
-        first =
-            List.head flat |> Maybe.map .id
-    in
-    case sel |> Maybe.andThen (\id -> index id flat |> Maybe.map (\_ -> id)) of
+            else
+                linear dir sel (order today view beads)
+
+        _ ->
+            linear dir sel (order today view beads)
+
+
+{-| One step up or down a flat list; a selection outside it goes to the first.
+-}
+linear : Dir -> Maybe String -> List Bead -> Maybe String
+linear dir sel flat =
+    case sel |> Maybe.andThen (\id -> index id flat) of
         Nothing ->
-            first
+            List.head flat |> Maybe.map .id
 
-        Just id ->
-            case Agile.columnsFor today view beads of
-                Just cols ->
-                    kanban dir id (List.map .beads cols)
+        Just i ->
+            case dir of
+                Up ->
+                    at (max 0 (i - 1)) flat |> Maybe.map .id
 
-                Nothing ->
-                    case dir of
-                        Up ->
-                            index id flat |> Maybe.andThen (\i -> at (max 0 (i - 1)) flat) |> Maybe.map .id
+                Down ->
+                    at (min (List.length flat - 1) (i + 1)) flat |> Maybe.map .id
 
-                        Down ->
-                            index id flat |> Maybe.andThen (\i -> at (min (List.length flat - 1) (i + 1)) flat) |> Maybe.map .id
-
-                        _ ->
-                            Just id
+                _ ->
+                    sel
 
 
 kanban : Dir -> String -> List (List Bead) -> Maybe String

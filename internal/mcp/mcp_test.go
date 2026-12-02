@@ -177,13 +177,13 @@ func TestToolsCoverTheWebUI(t *testing.T) {
 	paths := map[string]bool{}
 	for _, tl := range tools {
 		if c := tl.build(sample(tl)); c.method == "GET" {
-			paths[c.path] = true
+			paths[strings.SplitN(c.path, "?", 2)[0]] = true
 		}
 	}
-	for _, want := range []string{"/api/repos", "/api/links", "/api/sessions", "/api/themes",
-		"/api/repos/x/beads", "/api/repos/x/beads/x", "/api/repos/x/beads/x/comments", "/api/repos/x/edges"} {
+	for _, p := range server.ReadPaths() {
+		want := strings.NewReplacer("{name}", "x", "{id}", "x").Replace(p)
 		if !paths[want] {
-			t.Errorf("no tool reads %s", want)
+			t.Errorf("no tool reads %s: every view the web UI shows needs an MCP tool", p)
 		}
 	}
 	if !func() bool {

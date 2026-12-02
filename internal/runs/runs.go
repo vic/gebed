@@ -33,7 +33,7 @@ type Event struct {
 	Effort    string    `json:"effort,omitempty"`
 	Duration  int       `json:"durationMs,omitempty"`
 	ToolCalls int       `json:"toolCalls,omitempty"`
-	Tokens    int       `json:"tokens,omitempty"`
+	Usage     Usage     `json:"usage,omitzero"`
 }
 
 // beadToken is how a spawn names its bead: bead:<repo>/<id> in its
@@ -130,7 +130,7 @@ func FromHook(raw []byte, now time.Time, read func(string) ([]byte, error)) (Eve
 	case c.Event == "SubagentStop" && c.AgentID != "":
 		e.Agent, e.End, e.Stopped = c.AgentID, true, true
 		if b, err := read(c.Transcript); err == nil {
-			e.Tokens, e.Model = Tokens(b)
+			e.Usage, e.Model = Tokens(b)
 		}
 	default:
 		return Event{}, false
@@ -138,12 +138,25 @@ func FromHook(raw []byte, now time.Time, read func(string) ([]byte, error)) (Eve
 	return e, true
 }
 
+// Usage is the tokens of a run by kind; they are priced apart, so they are
+// kept apart. The total is derived, so it cannot disagree with the kinds.
+type Usage struct {
+	In     int `json:"in,omitempty"`
+	Out    int `json:"out,omitempty"`
+	CacheW int `json:"cacheWrite,omitempty"`
+	CacheR int `json:"cacheRead,omitempty"`
+}
+
+// Total is every token of the run.
+func (u Usage) Total() int { return u.In + u.Out + u.CacheW + u.CacheR }
+
 // Tokens sums the usage of every assistant message of a Claude transcript,
 // once per message id (the transcript repeats a message per content block),
 // and returns the last model it names.
-func Tokens(transcript []byte) (int, string) {
+func Tokens(transcript []byte) (Usage, string) {
 	seen := map[string]bool{}
-	total, last := 0, ""
+	var total Usage
+	last := ""
 	sc := bufio.NewScanner(bytes.NewReader(transcript))
 	sc.Buffer(nil, 16<<20)
 	for sc.Scan() {
@@ -165,7 +178,7 @@ func Tokens(transcript []byte) (int, string) {
 		}
 		seen[l.Message.ID] = true
 		u := l.Message.Usage
-		total += u.In + u.Out + u.CacheW + u.CacheR
+		total = Usage{total.In + u.In, total.Out + u.Out, total.CacheW + u.CacheW, total.CacheR + u.CacheR}
 		if l.Message.Model != "" {
 			last = l.Message.Model
 		}
@@ -194,8 +207,9 @@ func (r Run) Comment() string {
 		Duration  int        `json:"durationMs,omitempty"`
 		ToolCalls int        `json:"toolCalls,omitempty"`
 		Tokens    int        `json:"tokens,omitempty"`
+		Usage     Usage      `json:"usage,omitzero"`
 	}
-	w := wire{r.Agent, r.Harness, r.Model, r.Effort, r.Started.UTC(), nil, r.Duration, r.ToolCalls, r.Tokens}
+	w := wire{r.Agent, r.Harness, r.Model, r.Effort, r.Started.UTC(), nil, r.Duration, r.ToolCalls, r.Usage.Total(), r.Usage}
 	if r.End {
 		t := r.Ended.UTC()
 		w.End = &t
@@ -213,11 +227,46 @@ func (r Run) Comment() string {
 	if r.ToolCalls > 0 {
 		parts = append(parts, fmt.Sprintf("%d tool calls", r.ToolCalls))
 	}
-	if r.Tokens > 0 {
-		parts = append(parts, fmt.Sprintf("%d tokens", r.Tokens))
+	if r.Usage.Total() > 0 {
+		parts = append(parts, fmt.Sprintf("%d tokens", r.Usage.Total()))
 	}
 	if !r.End {
 		parts = append(parts, "started")
 	}
 	return "run: " + string(b) + "\n" + strings.Join(parts, " · ")
+}
+
+// Record is a run as read back from its bead comment.
+type Record struct {
+	Agent      string    `json:"agent"`
+	Harness    string    `json:"harness"`
+	Model      string    `json:"model"`
+	Effort     string    `json:"effort"`
+	Start      time.Time `json:"start"`
+	DurationMs int       `json:"durationMs"`
+	ToolCalls  int       `json:"toolCalls"`
+	Tokens     int       `json:"tokens"` // total; the only count in comments written before usage existed
+	Usage      Usage     `json:"usage"`
+}
+
+// Total is the run's tokens: the sum of the kinds, or the old total when there are no kinds.
+func (r Record) Total() int {
+	if t := r.Usage.Total(); t > 0 {
+		return t
+	}
+	return r.Tokens
+}
+
+// Parse reads a run comment: its first line is "run: <json>".
+func Parse(body string) (Record, bool) {
+	first, _, _ := strings.Cut(body, "\n")
+	js, ok := strings.CutPrefix(first, "run: ")
+	if !ok {
+		return Record{}, false
+	}
+	var r Record
+	if json.Unmarshal([]byte(js), &r) != nil {
+		return Record{}, false
+	}
+	return r, true
 }

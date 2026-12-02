@@ -47,6 +47,8 @@ Read:
 | `gebed_themes` | Color schemes of the web UI |
 | `gebed_metrics` | Flow metrics of a repo from beads and reports |
 | `gebed_audit` | Structural problems of the ring DAG of a repo (see Rings). Empty list = clean |
+| `gebed_tokens` | Token spend: by kind, model, effort, day, bead and epic; tokens per point; waste on failed or retried work |
+| `gebed_unblock` | What gates the open work: each open bead that waits on or holds up another, its `step` and how many beads it `frees`, and the `critical` path. With `id`: what unlocks that bead (see Unblock) |
 | `gebed_search` | Find beads in every repo by id, title, text, comments, labels, epic and dates. `mode`: `fuzzy` (letters in order) or `exact` (every word as written) |
 
 Change:
@@ -73,13 +75,39 @@ A tool error is a normal result with the reason in it. Read the reason and fix t
 
 The web UI also keeps a view, a theme and a selection. Those are the viewer's own state, so no tool changes them.
 
+## Feed every view
+
+The user follows the work in the views of the web UI. A view shows only the data that agents put on the beads. A bead without a schedule is missing from the waterfall, and a need that is not a dependency is missing from UNBLOCK. When you create or change a bead, set every field in the table that applies. Read the same information back with the MCP tools; do not guess it from memory.
+
+| View | What it shows | Set it with | Read it with |
+|---|---|---|---|
+| Kanban, List | Status, priority, owner | `gebed_set_status`, `gebed_set_priority`, `gebed_set_assignee` | `gebed_list_beads` |
+| Epics, Story map | Each epic with its children, and how many are closed | `gebed_create_bead` kind `epic`, `gebed_add_dep` type `parent-child` | `gebed_list_beads` (`epics` of each bead) |
+| Roadmap | Now: in progress, blocked, or due in 2 weeks. Next: priority 0 to 1, or due in 6 weeks. Later: the rest | `gebed_set_status`, `gebed_set_priority`, `gebed_set_schedule` | `gebed_list_beads` (`due`, `status`, `priority`) |
+| Iterations | Work by week of delivery, and the days of work in each week | `gebed_set_schedule` (due and days) | `gebed_list_beads` (`due`, `estDays`) |
+| Waterfall | Each bead from start to delivery | `gebed_set_schedule` (due, and days or minutes) | `gebed_list_beads` |
+| Unblock | Open work that waits on other open work, what each bead frees, the critical path | `gebed_add_dep` type `blocks`; status `deferred` for parked work | `gebed_unblock` |
+| Rings | The nested plan and its live state | See Rings | `gebed_audit`, `gebed_list_beads`, `gebed_edges` |
+| Flow | Created and closed per week, burnup, lead time | Close finished work at once with `gebed_close`; never leave done work open | `gebed_metrics` |
+| Metrics | Velocity, forecast, success, rework, estimate accuracy, capacity, cost | `gebed_report` after every unit of work; a `weight:N` label for the plan | `gebed_metrics` |
+| Tokens | Token spend by model, effort, kind and day; waste | Hand work to subagents with `bead:<repo>/<id>` (see Runs), and send `tokens` in `gebed_report` | `gebed_tokens` |
+| Matrix | Open work by priority and by days of work | `gebed_set_priority`, `gebed_set_schedule` (days) | `gebed_list_beads` |
+
+Rules:
+
+- Give every bead you create a priority, and a schedule when the delivery date is known. Give work that takes minutes a length in minutes.
+- Say what waits on what with `blocks` dependencies. A need that is only in a description is not a need.
+- Put every bead under its epic with `parent-child`.
+- Before you plan, read `gebed_metrics` and `gebed_unblock`. Before you hand out work, read `gebed_unblock` and the ready beads. After every plan change, run `gebed_audit`.
+- Every view of the web UI has an MCP tool that reads its data. A test in gebed fails when a view has no tool.
+
 ## Epics
 
 An epic is a bead of kind `epic`. A bead belongs to it when it has a `parent-child` dependency on it: `gebed_add_dep` with `type` `parent-child` and `on` the epic. gebed shows the epic as a tag on every child and draws epic views from it. To move a bead to another epic, `gebed_remove_dep` the old one and add the new one.
 
 ## Rings: plan a big project as a nested DAG
 
-Use this for any project with more than one ring of work. Plan, audit and track it in beads only. Never keep a second plan file next to the beads.
+Use this for any project with more than one ring of work. Plan, audit and track it in beads only. Never keep a second plan file next to the beads. Give the user the address of gebed (default `http://127.0.0.1:7878`), so that they can follow the plan in the rings view.
 
 ### Shape
 
@@ -95,7 +123,8 @@ Use this for any project with more than one ring of work. Plan, audit and track 
 1. Create every ring, with its `blocks` order.
 2. Create every goal in every ring, with its needs.
 3. Split every goal into tasks, with their needs. An open goal with no children is unrefined. Do not start work while one exists.
-4. Run the audit (below) until it reports no problem. Then start the first wave.
+4. Run the audit (below) until it reports no problem.
+5. Ask the user if they want a multi-LLM cross-review behind the frontier (see Cross-review). Then start the first wave.
 
 You can split, merge or move tasks later. Run the audit again after each change.
 
@@ -146,14 +175,14 @@ Add each missing need, then run the audit again.
 
 ### Waves
 
-1. Take ready beads only. Give each worker beads whose `Files` do not overlap.
+1. Take ready beads only. Call `gebed_unblock` and start the ready beads that free most, and the first open bead of the critical path, before the others. Give each worker beads whose `Files` do not overlap.
 2. Worker starts: status `in_progress`, assignee = worker.
 3. Worker ends: label `stage:verifying`, assignee = auditor. Close the finished tasks of the goal.
 4. Auditor asks for fixes: remove `stage:verifying`, assignee = worker again.
 5. Auditor passes it: label `stage:verified` instead of `stage:verifying`, no assignee.
 6. The wave lands: close every bead of the wave. Label wave beads `wave:N`.
 
-Never start a bead on top of work that is not merged and closed.
+Never start a bead on top of work that is not merged and closed. Never merge work that has not passed its tests and its scaling benchmark (see Verify like the V-model). The auditor is never the worker of the same bead.
 
 ### Status and completion
 
@@ -162,7 +191,35 @@ Never start a bead on top of work that is not merged and closed.
 
 ### Verify like the V-model
 
-Each planning level has a check: a ring has an end-to-end acceptance test, a goal has contract and integration tests, a task has unit and invariant tests. A goal is verified only when its tests cover normal paths, limits, bad input and error paths, and when its separate benchmark grows at most 9x (10.5x when no better algorithm exists) from 1x to 8x input. One worse layer makes every layer above it worse.
+Each planning level has a check: a ring has an end-to-end acceptance test, a goal has contract and integration tests, a task has unit and invariant tests. A goal is verified only when:
+
+- Its tests cover normal paths, limits, bad input, error and recovery paths, and state invariants, and each defect that was fixed has a regression test.
+- Coverage is near 100% in every module it touches.
+- An auditor who did not write the code checks the invariants, without the author's assumptions.
+- Its benchmark grows at most 9x from 1x to 8x input, in time and in memory. Accept 10.5x only when no better algorithm exists. Keep benchmarks in a tree that is separate from the tests, and run them in an optimized build, so that debug cost does not hide the growth.
+
+Each layer can be O(1), O(n) or O(n log n), but not worse. O(n log n) layers on O(n log n) layers still scale as O(n log n). One worse layer (for example a quadratic step, about 64x from 1x to 8x) makes every layer above it worse.
+
+### Cross-review behind the frontier (off the DAG)
+
+Before the first wave, ask the user if they want to run the [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md) skill on the sealed work. Give them that URL, so that they can read or install the skill. Models from different families miss different defects, so a second family finds problems that the author's own checks did not find.
+
+- Keep the review off the DAG. Never add a review bead that blocks a plan bead. When a ring or wave is closed, the next ring starts at once, and the review checks the closed work at the same time, one step behind.
+- Track reviews in their own epic, for example `Cross-review`, outside every ring and without the `ring` label. Add one child bead for each review round. Give it no `blocks` dependency on plan beads, so `gebed_audit` stays clean. In its description, name the closed beads that it reviews.
+- Review in batches at real boundaries: a whole closed ring, a group of related goals, or a complete code unit (crate, package, subsystem). Never review one file at a time. A batch lets the reviewer follow invariants, interfaces, end-to-end tests and scaling across files.
+- A reviewer's finding is a claim. Check each finding against the code, the spec, the tests and the benchmarks before you act on it. Each confirmed defect gets a fix bead under the review epic. Do the fix on top of `main`, and run the tests, coverage and 1x to 8x benchmarks again. Its `Files` must not overlap with a bead that is active.
+- Repeat review rounds until the reviewers agree that no confirmed problem remains. Put the result of each round in a comment on its bead.
+
+## Unblock: what gates the work
+
+`gebed_unblock` answers "what do we do next so that the most work can start". It works in every repo, with or without rings. It keeps only open tasks in a chain of `blocks` needs and leaves out deferred beads. A task also waits on what its epics need, and a need on an epic waits on the open tasks inside it, so ring order counts.
+
+- `step` 0 means the bead needs nothing open. A higher step is how many open beads must close before it, along the longest chain.
+- `frees` is how many open beads wait on it, directly or through others. A ready bead with high `frees` is the best next work.
+- `critical` is one longest chain, first bead first. It sets the shortest time to finish. Start its first bead early, and do not let it wait for a worker.
+- With `id`, the answer keeps only that bead and the open beads it waits on: the list of what must close before it can start.
+
+The UNBLOCK view of the web UI draws the same answer.
 
 ## Runs: one agent on one bead
 
