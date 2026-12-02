@@ -107,6 +107,12 @@ func (a *api) snapshot(ctx context.Context, repo registry.Repo) (*snap, error) {
 		return nil, err
 	}
 	s := &snap{fp: fp, beads: bs, edges: es, epics: epicsOf(bs, es)}
+	if fingerprint(repo.Dir) != fp {
+		// another writer (a CLI, an agent, another gebed) changed the store
+		// while we read it: answer with what we read, but keep no cache, so
+		// the next request reads again
+		return s, nil
+	}
 	a.snaps.mu.Lock()
 	if a.snaps.by == nil {
 		a.snaps.by = map[string]*snap{}

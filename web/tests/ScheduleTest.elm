@@ -30,6 +30,8 @@ bead id due days =
     , updatedMs = 0
     , closedMs = Nothing
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 

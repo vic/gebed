@@ -69,6 +69,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .col { flex: 1 1 0; min-width: 230px; max-width: 360px; background: var(--base01); border-radius: 8px; border-top: 3px solid var(--base04); padding: 8px; }
 .col.st-open { border-top-color: var(--base0D); } .col.st-doing { border-top-color: var(--base0A); }
 .col.st-blocked { border-top-color: var(--base08); } .col.st-done { border-top-color: var(--base0B); }
+.cardrun { font: 11px monospace; color: var(--base0E); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col.st-ready { border-top-color: var(--base0E); } .col.st-waiting { border-top-color: var(--base09); } .col.st-active { border-top-color: var(--base0A); }
+.col.st-verifying { border-top-color: var(--base0D); } .col.st-verified { border-top-color: var(--base0C); } .col.st-deferred, .col.st-parked { border-top-color: var(--base0F); } .col.st-other { border-top-color: var(--base03); }
 .colhead { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 8px; font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .06em; }
 .colcount { color: var(--base04); background: var(--pill); border-radius: 999px; padding: 0 8px; font-size: 11px; }
 .colempty { color: var(--base04); font-size: 12px; padding: 14px 6px; text-align: center; border: 1px dashed var(--base03); border-radius: 6px; }
@@ -204,6 +207,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .wd.wnow { background: var(--base0D); color: var(--base00); font-weight: bold; border-radius: 3px; }
 .wtoday { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--base0D); opacity: .55; z-index: 1; }
 .wbar { position: absolute; top: 4px; height: 22px; border-radius: 5px; padding: 0 8px; line-height: 22px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--base00); cursor: grab; z-index: 2; user-select: none; }
+.wrun { position: absolute; bottom: 1px; height: 4px; border-radius: 2px; background: var(--base0E); opacity: .9; }
 .wbar:active, .wbar.dragging { cursor: grabbing; opacity: .85; }
 .wbar-open { background: var(--base0D); } .wbar-doing { background: var(--base0A); }
 .wbar-blocked { background: var(--base08); } .wbar-done { background: var(--base0B); } .wbar-other { background: var(--base04); color: var(--base00); }

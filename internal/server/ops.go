@@ -41,6 +41,9 @@ type opJSON struct {
 	Findings    string `json:"findings"`
 	Description string `json:"description"`
 	Assignee    string `json:"assignee"`
+	Stage       string `json:"stage"`
+	Key         string `json:"key"`
+	Value       string `json:"value"`
 }
 
 func parseOp(o opJSON, user string) (store.Op, error) {
@@ -171,6 +174,19 @@ func (a *api) applyOp(w http.ResponseWriter, r *http.Request) {
 		a.applyReport(w, r, s, in)
 		return
 	}
+	switch in.Op {
+	case "setStage":
+		st, err := model.ParseStage(in.Stage)
+		if err != nil {
+			fail(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		a.applyEdits(w, r, s, in, func(b model.Bead) ([]store.Op, error) { return stageOps(b, st) })
+		return
+	case "setLabelValue":
+		a.applyEdits(w, r, s, in, func(b model.Bead) ([]store.Op, error) { return labelValueOps(b, in.Key, in.Value) })
+		return
+	}
 	op, err := parseOp(in, a.user)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, err)
@@ -195,7 +211,7 @@ func (a *api) applyOp(w http.ResponseWriter, r *http.Request) {
 }
 
 // OpNames lists every op parseOp accepts; the MCP server must expose each one.
-var OpNames = []string{"create", "setTitle", "setStatus", "setPriority", "addLabel", "removeLabel", "close", "reopen", "addDep", "addComment", "setSchedule", "setAssignee", "removeDep", "report"}
+var OpNames = []string{"create", "setTitle", "setStatus", "setPriority", "addLabel", "removeLabel", "close", "reopen", "addDep", "addComment", "setSchedule", "setAssignee", "removeDep", "report", "setStage", "setLabelValue"}
 
 // scheduleMinutes reads the length of a task: days or minutes, one of them.
 func scheduleMinutes(days, minutes int) (model.Minutes, error) {

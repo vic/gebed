@@ -48,6 +48,7 @@ Read:
 | `gebed_metrics` | Flow metrics of a repo from beads and reports |
 | `gebed_audit` | Structural problems of the ring DAG of a repo (see Rings). Empty list = clean |
 | `gebed_tokens` | Token spend: by kind, model, effort, day, bead and epic; tokens per point; waste on failed or retried work |
+| `gebed_board` | A board as the UI shows it: kanban by stage, roadmap, waves, matrix; each column says how to move a bead into it |
 | `gebed_unblock` | What gates the open work: each open bead that waits on or holds up another, its `step` and how many beads it `frees`, and the `critical` path. With `id`: what unlocks that bead (see Unblock) |
 | `gebed_search` | Find beads in every repo by id, title, text, comments, labels, epic and dates. `mode`: `fuzzy` (letters in order) or `exact` (every word as written) |
 
@@ -58,6 +59,8 @@ Change:
 | `gebed_add_repo` | Register a repo directory that holds `.beads` |
 | `gebed_create_bead` | New bead: title, kind, priority 0 to 4, optional description |
 | `gebed_set_assignee` | Set the owner of a bead. Empty removes it |
+| `gebed_set_stage` | Move a bead to a wave stage (ready, active, verifying, verified, done, blocked, parked); sets status, stage label and owner in one call |
+| `gebed_set_label_value` | Set `key:value` labels such as `wave:3` or `weight:5`, replacing the old value |
 | `gebed_set_title` | Rename a bead |
 | `gebed_set_status` | `open`, `in_progress`, `blocked`, `deferred` or `draft` |
 | `gebed_set_priority` | Priority 0 (critical) to 4 (backlog) |
@@ -81,17 +84,17 @@ The user follows the work in the views of the web UI. A view shows only the data
 
 | View | What it shows | Set it with | Read it with |
 |---|---|---|---|
-| Kanban, List | Status, priority, owner | `gebed_set_status`, `gebed_set_priority`, `gebed_set_assignee` | `gebed_list_beads` |
+| Kanban, List | Status, priority, owner | `gebed_set_status`, `gebed_set_priority`, `gebed_set_assignee` | `gebed_list_beads`, `gebed_board` |
 | Epics, Story map | Each epic with its children, and how many are closed | `gebed_create_bead` kind `epic`, `gebed_add_dep` type `parent-child` | `gebed_list_beads` (`epics` of each bead) |
-| Roadmap | Now: in progress, blocked, or due in 2 weeks. Next: priority 0 to 1, or due in 6 weeks. Later: the rest | `gebed_set_status`, `gebed_set_priority`, `gebed_set_schedule` | `gebed_list_beads` (`due`, `status`, `priority`) |
-| Iterations | Work by week of delivery, and the days of work in each week | `gebed_set_schedule` (due and days) | `gebed_list_beads` (`due`, `estDays`) |
+| Roadmap | Now: in progress, blocked, or due in 2 weeks. Next: priority 0 to 1, or due in 6 weeks. Later: the rest | `gebed_set_status`, `gebed_set_priority`, `gebed_set_schedule` | `gebed_board`, `gebed_list_beads` (`due`, `status`, `priority`) |
+| Waves | Work by `wave:N` label, landed and points per wave | label `wave:N` | `gebed_board` |
 | Waterfall | Each bead from start to delivery | `gebed_set_schedule` (due, and days or minutes) | `gebed_list_beads` |
 | Unblock | Open work that waits on other open work, what each bead frees, the critical path | `gebed_add_dep` type `blocks`; status `deferred` for parked work | `gebed_unblock` |
 | Rings | The nested plan and its live state | See Rings | `gebed_audit`, `gebed_list_beads`, `gebed_edges` |
 | Flow | Created and closed per week, burnup, lead time | Close finished work at once with `gebed_close`; never leave done work open | `gebed_metrics` |
 | Metrics | Velocity, forecast, success, rework, estimate accuracy, capacity, cost | `gebed_report` after every unit of work; a `weight:N` label for the plan | `gebed_metrics` |
 | Tokens | Token spend by model, effort, kind and day; waste | Hand work to subagents with `bead:<repo>/<id>` (see Runs), and send `tokens` in `gebed_report` | `gebed_tokens` |
-| Matrix | Open work by priority and by days of work | `gebed_set_priority`, `gebed_set_schedule` (days) | `gebed_list_beads` |
+| Matrix | Open work by priority and by days of work | `gebed_set_priority`, `gebed_set_schedule` (days) | `gebed_board`, `gebed_list_beads` |
 
 Rules:
 
@@ -177,7 +180,7 @@ Add each missing need, then run the audit again.
 
 1. Take ready beads only. Call `gebed_unblock` and start the ready beads that free most, and the first open bead of the critical path, before the others. Give each worker beads whose `Files` do not overlap.
 2. Worker starts: status `in_progress`, assignee = worker.
-3. Worker ends: label `stage:verifying`, assignee = auditor. Close the finished tasks of the goal.
+3. Worker ends: label `stage:verifying`, assignee = auditor. Close the finished tasks of the goal. `gebed_set_stage` does each of these moves in one call.
 4. Auditor asks for fixes: remove `stage:verifying`, assignee = worker again.
 5. Auditor passes it: label `stage:verified` instead of `stage:verifying`, no assignee.
 6. The wave lands: close every bead of the wave. Label wave beads `wave:N`.

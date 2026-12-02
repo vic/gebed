@@ -158,8 +158,10 @@ need dash-b dash-a
 # finished epics and the finished ring are closed; the deferred ring waits
 for k in wal sst r0; do br close "$(id "$k")" --reason "all children merged" --json >/dev/null; done
 for k in olap dash r6; do upd "$k" -s deferred; done
-upd r2 --add-label=wave:3
-upd r3 --add-label=wave:3
+# waves: the batches agents land together, one per ring so far
+for k in wal-a wal-b wal-c sst-a sst-b sst-c; do upd "$k" --add-label=wave:1; done
+for k in parse-a parse-b parse-c plan-a plan-b plan-c; do upd "$k" --add-label=wave:2; done
+for k in raft-a raft-b raft-c deploy-a deploy-b; do upd "$k" --add-label=wave:3; done
 
 
 # agent runs and reports, so the tokens and metrics views have data: what the

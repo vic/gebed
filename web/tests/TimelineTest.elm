@@ -31,6 +31,8 @@ bead id dueMs estMin =
     , updatedMs = 0
     , closedMs = Nothing
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 

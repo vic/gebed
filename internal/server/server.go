@@ -72,6 +72,7 @@ func (a *api) reads() []read {
 		{"/api/links", a.links},
 		{"/api/repos/{name}/metrics", a.repoMetrics},
 		{"/api/repos/{name}/tokens", a.tokens},
+		{"/api/repos/{name}/board/{view}", a.board},
 		{"/api/search", a.searchAll},
 		{"/api/repos/{name}/edges", a.listEdges},
 		{"/api/repos/{name}/audit", a.audit},

@@ -21,8 +21,8 @@ n k label =
     String.fromInt k ++ " " ++ label
 
 
-summary : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> List String
-summary today clock view beads gating =
+summary : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> Agile.Boards -> List String
+summary today clock view beads gating boards =
     case view of
         KanbanView ->
             n (List.length beads) "beads"
@@ -60,10 +60,10 @@ summary today clock view beads gating =
             [ n (List.length (List.filter (\g -> g.epic /= Nothing) (Agile.epicGroups beads))) "epics", n (List.length beads) "beads" ]
 
         RoadmapView ->
-            List.map (\c -> n (List.length c.beads) c.title) (Agile.roadmapCols today beads)
+            List.map (\c -> n (List.length c.beads) c.title) (lanes boards RoadmapView beads)
 
         IterationsView ->
-            Agile.iterationCols today beads |> List.filter (\c -> not (List.isEmpty c.beads)) |> List.map (\c -> n (List.length c.beads) c.title)
+            lanes boards IterationsView beads |> List.filter (\c -> not (List.isEmpty c.beads)) |> List.map (\c -> n (List.length c.beads) c.title)
 
         FlowView ->
             let
@@ -81,9 +81,9 @@ summary today clock view beads gating =
         MatrixView ->
             let
                 quick =
-                    List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1, 2 ]
+                    quickWins boards beads
             in
-            [ n (List.length (List.filter (\b -> b.status /= Closed) beads)) "open", n (List.length quick) "quick wins (P0-P1, up to 3 days)" ]
+            [ n (List.length (List.filter (\b -> b.status /= Closed) beads)) "open", n (List.length quick) "quick wins (frees work, up to 5 points)" ]
 
         WaterfallView ->
             let
@@ -101,8 +101,8 @@ summary today clock view beads gating =
 
 {-| One number for a tab of the view bar: how much there is to see in that view.
 -}
-tab : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> String
-tab today clock view beads gating =
+tab : Int -> Timeline.Clock -> View -> List Bead -> Layout.Gating -> Agile.Boards -> String
+tab today clock view beads gating boards =
     let
         k =
             String.fromInt
@@ -130,10 +130,10 @@ tab today clock view beads gating =
             k (List.length (List.filter (\g -> g.epic /= Nothing) (Agile.epicGroups beads)))
 
         RoadmapView ->
-            Agile.roadmapCols today beads |> List.head |> Maybe.map (.beads >> List.length >> k) |> Maybe.withDefault "0"
+            lanes boards RoadmapView beads |> List.head |> Maybe.map (.beads >> List.length >> k) |> Maybe.withDefault "0"
 
         IterationsView ->
-            Agile.iterationCols today beads |> List.drop 1 |> List.head |> Maybe.map (.beads >> List.length >> k) |> Maybe.withDefault "0"
+            lanes boards IterationsView beads |> List.head |> Maybe.map (.beads >> List.length >> k) |> Maybe.withDefault "0"
 
         FlowView ->
             k (List.sum (List.map .closed (Agile.flow today beads).weeks))
@@ -145,7 +145,7 @@ tab today clock view beads gating =
             "$"
 
         MatrixView ->
-            k (List.length (List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) [ 1, 2 ]) [ 0, 1, 2 ]))
+            k (List.length (quickWins boards beads))
 
 
 {-| Beads an agent has reported an outcome on: they carry an outcome: label.
@@ -153,3 +153,15 @@ tab today clock view beads gating =
 outcomes : List Bead -> Int
 outcomes =
     List.length << List.filter (List.any (String.startsWith "outcome:") << .labels)
+
+
+lanes : Agile.Boards -> View -> List Bead -> List Agile.Col
+lanes boards view beads =
+    Agile.columnsFor boards view beads |> Maybe.withDefault []
+
+
+{-| Beads that free other work and take up to 5 points: the matrix's top left.
+-}
+quickWins : Agile.Boards -> List Bead -> List Bead
+quickWins boards beads =
+    Agile.matrixRows boards beads |> List.take 3 |> List.concatMap (Tuple.second >> List.drop 1 >> List.take 2 >> List.concatMap .beads)

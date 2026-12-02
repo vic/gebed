@@ -31,6 +31,8 @@ bead id created closed =
     , updatedMs = created + 10
     , closedMs = closed
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 

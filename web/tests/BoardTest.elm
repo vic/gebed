@@ -30,6 +30,8 @@ bead id status prio =
     , updatedMs = 0
     , closedMs = Nothing
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 

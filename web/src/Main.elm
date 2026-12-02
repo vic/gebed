@@ -97,6 +97,7 @@ type alias Model =
     , edges : List Edge
     , problems : List Rings.Problem
     , gating : Layout.Gating
+    , boards : Agile.Boards
     , tokens : Maybe Tokens.Tokens
     , target : Maybe String
     , hover : Maybe String
@@ -164,6 +165,7 @@ type Msg
     | Open
     | GotMetrics String (Result Http.Error Metrics)
     | GotTokens String (Result Http.Error Tokens.Tokens)
+    | GotBoard String String (Result Http.Error (List Agile.Lane))
     | ZoomBy Int
     | Select String
     | ToggleRing String
@@ -222,6 +224,7 @@ main =
                   , edges = []
                   , problems = []
                   , gating = Layout.empty
+                  , boards = Dict.empty
                   , tokens = Nothing
                   , target = Nothing
                   , hover = Nothing
@@ -457,7 +460,7 @@ visible : Model -> List Bead
 visible model =
     case model.beads of
         Ready bs ->
-            graphOr (List.map .bead << Layout.nodes bs) (Nav.order model.today model.view) model bs
+            graphOr (List.map .bead << Layout.nodes bs) (Nav.order model.boards model.view) model bs
 
         _ ->
             []
@@ -538,7 +541,7 @@ refresh model =
                         else
                             []
                        )
-                    ++ (if model.view == TokensView then
+                    ++ (if model.view == TokensView || model.view == MetricsView then
                             [ getTokens name ]
 
                         else
@@ -660,6 +663,18 @@ update msg model =
         Open ->
             run OpenDetail model
 
+        GotBoard name b result ->
+            case result of
+                Ok lanes ->
+                    if model.current == Just name then
+                        ( { model | boards = Dict.insert b lanes model.boards }, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Err e ->
+                    ( { model | flash = Just ("board " ++ b ++ ": " ++ httpError e) }, Cmd.none )
+
         GotTokens name result ->
             case result of
                 Ok t ->
@@ -752,7 +767,7 @@ update msg model =
                     ( { model | repos = Ready repos }, Cmd.none )
 
                 ( Nothing, Just first ) ->
-                    ( { model | repos = Ready repos, current = Just first.name, beads = Loading }, getBeads first.name )
+                    ( { model | repos = Ready repos, current = Just first.name, beads = Loading }, Cmd.batch (getBeads first.name :: getBoards first.name) )
 
                 ( Nothing, Nothing ) ->
                     -- no repos: nothing to load, the main pane explains how to add one
@@ -805,8 +820,8 @@ update msg model =
             ( { model | flash = Just ("audit: " ++ httpError e) }, Cmd.none )
 
         Pick name ->
-            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], gating = Layout.empty, tokens = Nothing, target = Nothing, ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
-            , getBeads name
+            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], gating = Layout.empty, boards = Dict.empty, tokens = Nothing, target = Nothing, ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
+            , Cmd.batch (getBeads name :: getBoards name)
             )
 
         GotBeads name result ->
@@ -957,7 +972,7 @@ update msg model =
 
         RepoAdded (Ok name) ->
             ( { model | compose = Nothing, current = Just name, beads = Loading, selId = Nothing, detail = Nothing, version = Nothing, flash = Just ("added " ++ name) }
-            , Cmd.batch [ getRepos, getBeads name ]
+            , Cmd.batch (getRepos :: getBeads name :: getBoards name)
             )
 
         RepoAdded (Err e) ->
@@ -1084,7 +1099,7 @@ run action model =
                         Ready bs ->
                             let
                                 next =
-                                    { model | selId = graphOr (Nav.linear dir (Maybe.map .id (selected model)) << List.map .bead << Layout.nodes bs) (Nav.step model.today model.view dir (Maybe.map .id (selected model))) model bs }
+                                    { model | selId = graphOr (Nav.linear dir (Maybe.map .id (selected model)) << List.map .bead << Layout.nodes bs) (Nav.step model.boards model.view dir (Maybe.map .id (selected model))) model bs }
                             in
                             case ( model.detail, next.selId ) of
                                 ( Just _, Just id ) ->
@@ -1109,13 +1124,16 @@ run action model =
                     scheduleExact model b (Timeline.slide (cellMinutes model) dx (clockOf model) b)
 
                 ( IterationsView, Just b ) ->
-                    schedule model b (Schedule.slide model.today (7 * dx) b)
+                    pushCol dx b model
 
                 ( MatrixView, Just b ) ->
-                    schedule model b (Schedule.stretch model.today dx b)
+                    pushCol dx b model
+
+                ( KanbanView, Just b ) ->
+                    pushCol dx b model
 
                 ( RoadmapView, Just b ) ->
-                    pushLane dx b model
+                    pushCol dx b model
 
                 ( StoryMapView, Just _ ) ->
                     ( { model | flash = Just "the epic is a tag: SPC e e adds it, SPC e x removes it" }, Cmd.none )
@@ -1221,7 +1239,7 @@ run action model =
                         getTokens name
 
                     ( MetricsView, Just name ) ->
-                        getMetrics name
+                        Cmd.batch [ getMetrics name, getTokens name ]
 
                     _ ->
                         Cmd.none
@@ -1312,32 +1330,6 @@ run action model =
             ( { model | target = t, view = GraphView }
             , model.current |> Maybe.map (\n -> getGating n t) |> Maybe.withDefault Cmd.none
             )
-
-
-{-| H and L on the roadmap: Now is in progress, Next is open, Later is deferred.
--}
-pushLane : Int -> Bead -> Model -> ( Model, Cmd Msg )
-pushLane dx b model =
-    let
-        cols =
-            case model.beads of
-                Ready bs ->
-                    Agile.roadmapCols model.today bs
-
-                _ ->
-                    []
-
-        here =
-            cols |> List.indexedMap Tuple.pair |> List.filter (\( _, c ) -> List.any (\x -> x.id == b.id) c.beads) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
-
-        to =
-            clampInt 0 2 (here + dx)
-    in
-    if to == here then
-        ( { model | flash = Just "already in the last lane" }, Cmd.none )
-
-    else
-        edit model (\_ -> [ ( "op", E.string "setStatus" ), ( "id", E.string b.id ), ( "status", E.string (List.drop to [ "in_progress", "open", "deferred" ] |> List.head |> Maybe.withDefault "open") ) ])
 
 
 {-| H and L: move the card to the neighbour column. Out of closed it reopens first, so the
@@ -1582,7 +1574,7 @@ viewBodyWith model beads =
             [ viewWaterfall model sel beads ]
 
         MetricsView ->
-            [ Charts.viewMetrics model.metrics ]
+            [ Charts.viewMetrics model.metrics, Tokens.routing model.tokens ]
 
         TokensView ->
             [ Tokens.view (\i -> beads |> List.filter (\b -> b.id == i) |> List.head |> Maybe.map .title |> Maybe.withDefault i) Select sel model.tokens ]
@@ -1594,10 +1586,10 @@ viewBodyWith model beads =
             [ Charts.viewFlow (Agile.flow model.today beads) ]
 
         MatrixView ->
-            [ Charts.viewMatrix Select sel beads ]
+            [ Charts.viewMatrix Select sel (Agile.matrixRows model.boards beads) ]
 
         _ ->
-            case Agile.columnsFor model.today model.view beads of
+            case Agile.columnsFor model.boards model.view beads of
                 Just cols ->
                     [ Charts.viewBoard Select sel cols ]
 
@@ -2074,7 +2066,7 @@ viewBar model =
                     ""
                 )
             ]
-        , span [ class "vstats" ] (List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) model.view (loadedBeads model) model.gating))
+        , span [ class "vstats" ] (List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) model.view (loadedBeads model) model.gating model.boards))
         , span [ class "hints" ]
             (List.map
                 (\( k, label ) -> span [ class "hint" ] [ span [ class "key" ] [ text k ], text (" " ++ label) ])
@@ -2232,6 +2224,27 @@ viewWaterfall model sel beads =
                 ]
                 [ text s.bead.title ]
 
+        -- what an agent did: each run on the bead, at its real time, under the plan
+        runBar r =
+            let
+                at =
+                    r.startMs // 60000 + model.offset
+
+                mins =
+                    max 1 (r.ms // 60000)
+            in
+            if r.startMs > 0 && at + mins >= from && at <= to + cell then
+                div
+                    [ class "wrun"
+                    , A.style "left" (String.fromInt (px at) ++ "px")
+                    , A.style "width" (String.fromInt (max 3 (mins * cellW // cell)) ++ "px")
+                    , A.title ("agent run: " ++ r.model ++ " · " ++ Timeline.stamp at ++ " · " ++ String.fromInt mins ++ " min")
+                    ]
+                    []
+
+            else
+                text ""
+
         inWindow s =
             s.end + cell >= from && s.start <= to + cell
 
@@ -2250,6 +2263,7 @@ viewWaterfall model sel beads =
 
                       else
                         text ""
+                    , div [] (List.map runBar s.bead.runs)
                     ]
                 ]
     in
@@ -2376,7 +2390,7 @@ sectionsOf : Model -> List (List Bead)
 sectionsOf model =
     case model.beads of
         Ready bs ->
-            graphOr (List.map (List.map .bead) << Layout.columns << Layout.nodes bs) (Nav.sections model.today model.view) model bs
+            graphOr (List.map (List.map .bead) << Layout.columns << Layout.nodes bs) (Nav.sections model.boards model.view) model bs
 
         _ ->
             []
@@ -2445,7 +2459,7 @@ viewTabs model =
         tab v =
             div [ classList [ ( "tab", True ), ( "current", v == model.view ) ], onClick (GoView v) ]
                 [ span [ class "tabname" ] [ text (Keys.viewName v) ]
-                , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.gating) ]
+                , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.gating model.boards) ]
                 ]
     in
     div [ class "tabs" ] (List.map tab viewOrder)
@@ -2757,7 +2771,7 @@ openHit h model =
 
     else
         ( { model | current = Just h.repo, beads = Loading, selId = Just h.id, detail = Nothing, version = Nothing, focus = Just h.id }
-        , Cmd.batch [ getBeads h.repo, getEdges h.repo ]
+        , Cmd.batch (getBeads h.repo :: getEdges h.repo :: getBoards h.repo)
         )
 
 
@@ -2910,3 +2924,51 @@ getTokens name =
         { url = repoUrl name "/tokens"
         , expect = Http.expectJson (GotTokens name) Tokens.decoder
         }
+
+
+{-| Every board the server computes, so each tab count is right.
+-}
+getBoards : String -> List (Cmd Msg)
+getBoards name =
+    List.map
+        (\b ->
+            Http.get
+                { url = repoUrl name ("/board/" ++ b)
+                , expect = Http.expectJson (GotBoard name b) (D.list Agile.laneDecoder)
+                }
+        )
+        [ "kanban", "roadmap", "waves", "matrix" ]
+
+
+{-| H and L on a board: send the op of the neighbour column (or matrix cell),
+with the bead's id added.
+-}
+pushCol : Int -> Bead -> Model -> ( Model, Cmd Msg )
+pushCol dx b model =
+    let
+        beads =
+            loadedBeads model
+
+        cols =
+            case model.view of
+                MatrixView ->
+                    Agile.matrixRows model.boards beads |> List.map Tuple.second |> List.filter (List.any (.beads >> List.any (\x -> x.id == b.id))) |> List.head |> Maybe.withDefault []
+
+                _ ->
+                    Agile.columnsFor model.boards model.view beads |> Maybe.withDefault []
+
+        here =
+            cols |> List.indexedMap Tuple.pair |> List.filter (\( _, c ) -> List.any (\x -> x.id == b.id) c.beads) |> List.head |> Maybe.map Tuple.first |> Maybe.withDefault 0
+
+        fields =
+            List.drop (here + dx) cols
+                |> List.head
+                |> Maybe.andThen .move
+                |> Maybe.andThen (D.decodeValue (D.keyValuePairs D.value) >> Result.toMaybe)
+    in
+    case ( fields, model.current, here + dx >= 0 && here + dx < List.length cols ) of
+        ( Just fs, Just repo, True ) ->
+            ( model, postOp repo (( "id", E.string b.id ) :: fs) )
+
+        _ ->
+            ( { model | flash = Just "no column that way" }, Cmd.none )

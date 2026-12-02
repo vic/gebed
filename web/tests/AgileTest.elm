@@ -2,7 +2,10 @@ module AgileTest exposing (suite)
 
 import Agile
 import Calendar
+import Dict
 import Expect
+import Json.Decode as D
+import Json.Encode as E
 import Keys exposing (View(..))
 import Nav
 import Test exposing (Test, describe, test)
@@ -33,6 +36,8 @@ bead id kind status prio =
     , updatedMs = 0
     , closedMs = Nothing
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 
@@ -89,57 +94,10 @@ suite =
                 Agile.storyCols world
                     |> List.map (\c -> ( c.title, ids c.beads ))
                     |> Expect.equal [ ( "e2", [ "e2", "b1" ] ), ( "e1", [ "e1", "a2", "a1" ] ), ( "No epic", [ "l1" ] ) ]
-        , test "roadmap: in progress is Now; urgent open is Next; the rest Later; closed hidden" <|
-            \_ ->
-                Agile.roadmapCols 0 world
-                    |> List.map (\c -> ( c.title, ids c.beads ))
-                    |> Expect.equal [ ( "Now", [ "b1" ] ), ( "Next", [ "a2", "e2", "e1" ] ), ( "Later", [ "l1" ] ) ]
-        , test "roadmap: an open bead due within two weeks is Now" <|
-            \_ ->
-                let
-                    t =
-                        day "2026-11-10"
-                in
-                Agile.roadmapCols t [ bead "x" "task" Open 3 |> due "2026-11-20" 1 ]
-                    |> List.map (\c -> ( c.title, ids c.beads ))
-                    |> Expect.equal [ ( "Now", [ "x" ] ), ( "Next", [] ), ( "Later", [] ) ]
-        , test "roadmap: work that frees other work is Next, most freeing first" <|
-            \_ ->
-                let
-                    frees n b =
-                        { b | frees = n }
-                in
-                Agile.roadmapCols 0 [ bead "a" "task" Open 3 |> frees 1, bead "b" "task" Open 3 |> frees 4, bead "c" "task" Open 3 ]
-                    |> List.map (\c -> ( c.title, ids c.beads ))
-                    |> Expect.equal [ ( "Now", [] ), ( "Next", [ "b", "a" ] ), ( "Later", [ "c" ] ) ]
         , test "weekStart is the Monday" <|
             \_ ->
                 -- 2026-11-10 is a Tuesday; its Monday is 2026-11-09
                 Agile.weekStart (day "2026-11-10") |> Expect.equal (day "2026-11-09")
-        , test "iterations: overdue, this week, a later week, unscheduled" <|
-            \_ ->
-                let
-                    t =
-                        day "2026-11-10"
-
-                    bs =
-                        [ bead "late" "task" Open 1 |> due "2026-11-02" 1
-                        , bead "now" "task" Open 1 |> due "2026-11-12" 2
-                        , bead "next" "task" Open 1 |> due "2026-11-18" 1
-                        , bead "none" "task" Open 1
-                        , bead "done" "task" Closed 1 |> due "2026-11-12" 1
-                        ]
-                in
-                Agile.iterationCols t bs
-                    |> List.filter (\c -> not (List.isEmpty c.beads))
-                    |> List.map (\c -> ( c.title, ids c.beads ))
-                    |> Expect.equal [ ( "Overdue", [ "late" ] ), ( "This week", [ "now" ] ), ( "Nov 16 – 22", [ "next" ] ), ( "Unscheduled", [ "none" ] ) ]
-        , test "iteration capacity counts days of work" <|
-            \_ ->
-                Agile.iterationCols (day "2026-11-10") [ bead "a" "task" Open 1 |> due "2026-11-12" 2, bead "b" "task" Open 1 |> due "2026-11-13" 3 ]
-                    |> List.filter (\c -> c.title == "This week")
-                    |> List.map .note
-                    |> Expect.equal [ "5 days of work" ]
         , test "percentile" <|
             \_ ->
                 ( Agile.percentile 50 [ 1, 2, 3, 4, 5 ], Agile.percentile 85 [ 1, 2, 3, 4, 5 ], Agile.percentile 50 [] )
@@ -175,34 +133,26 @@ suite =
                 in
                 (List.map .totalCreated f.weeks == List.sort (List.map .totalCreated f.weeks) && List.map .totalClosed f.weeks == List.sort (List.map .totalClosed f.weeks))
                     |> Expect.equal True
-        , test "matrix: impact row (what a bead frees, then urgency) by points column, open beads only" <|
+        , test "board views take the server's columns in order and carry each column's move" <|
             \_ ->
                 let
-                    sized w f b =
-                        { b | labels = [ "weight:" ++ String.fromInt w ], frees = f }
+                    json =
+                        """[{"title":"Ready","accent":"ready","note":"","ids":["b1","gone"],"move":{"op":"setStage","stage":"ready"},"cells":[]},{"title":"Active","accent":"active","note":"","ids":[],"move":{"op":"setStage","stage":"active"},"cells":[]}]"""
 
-                    bs =
-                        [ bead "gate" "task" Open 3 |> sized 2 6
-                        , bead "gate2" "task" Open 3 |> sized 2 7
-                        , bead "big" "task" Open 3 |> sized 13 1
-                        , bead "urgent" "task" Open 0 |> sized 3 0
-                        , bead "rest" "task" Open 3
-                        , bead "done" "task" Closed 3 |> sized 2 9
-                        ]
+                    boards =
+                        D.decodeString (D.list Agile.laneDecoder) json |> Result.map (Dict.singleton "kanban") |> Result.withDefault Dict.empty
                 in
-                ( ( ids (Agile.matrixCell 0 1 bs), ids (Agile.matrixCell 2 4 bs) )
-                , ( ids (Agile.matrixCell 3 2 bs), ids (Agile.matrixCell 4 0 bs) )
+                ( Agile.columnsFor boards KanbanView world |> Maybe.map (List.map (\c -> ( c.title, ids c.beads, Maybe.map (E.encode 0) c.move )))
+                , List.map (\v -> Agile.columnsFor boards v world /= Nothing) [ KanbanView, StoryMapView, RoadmapView, IterationsView ]
                 )
-                    |> Expect.equal ( ( [ "gate2", "gate" ], [ "big" ] ), ( [ "urgent" ], [ "rest" ] ) )
-        , test "board-like views share columns, so h and l move the same way" <|
-            \_ ->
-                [ KanbanView, StoryMapView, RoadmapView, IterationsView ]
-                    |> List.map (\v -> Agile.columnsFor 0 v world /= Nothing)
-                    |> Expect.equal [ True, True, True, True ]
+                    |> Expect.equal
+                        ( Just [ ( "Ready", [ "b1" ], Just "{\"op\":\"setStage\",\"stage\":\"ready\"}" ), ( "Active", [], Just "{\"op\":\"setStage\",\"stage\":\"active\"}" ) ]
+                        , [ True, True, True, True ]
+                        )
         , test "Nav: l moves to the next epic column in the story map" <|
             \_ ->
-                Nav.step 0 StoryMapView Keys.Right (Just "e2") world |> Expect.equal (Just "e1")
+                Nav.step Dict.empty StoryMapView Keys.Right (Just "e2") world |> Expect.equal (Just "e1")
         , test "Nav: j walks the epics view top to bottom" <|
             \_ ->
-                Nav.step 0 EpicsView Keys.Down (Just "e2") world |> Expect.equal (Just "b1")
+                Nav.step Dict.empty EpicsView Keys.Down (Just "e2") world |> Expect.equal (Just "b1")
         ]

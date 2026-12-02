@@ -13,9 +13,9 @@ import Types exposing (Bead)
 
 {-| The beads in the order the view shows them, for j and k.
 -}
-order : Int -> View -> List Bead -> List Bead
-order today view beads =
-    case ( view, Agile.columnsFor today view beads ) of
+order : Agile.Boards -> View -> List Bead -> List Bead
+order boards view beads =
+    case ( view, Agile.columnsFor boards view beads ) of
         ( WaterfallView, _ ) ->
             Timeline.spans { offset = 0, now = 0 } beads |> List.map .bead
 
@@ -26,7 +26,7 @@ order today view beads =
             Agile.epicGroups beads |> List.concatMap (\g -> Maybe.map List.singleton g.epic |> Maybe.withDefault [] |> (\e -> e ++ g.children))
 
         ( MatrixView, _ ) ->
-            List.concatMap (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) (List.range 0 4)) (List.range 0 4)
+            Agile.matrixRows boards beads |> List.concatMap (Tuple.second >> List.concatMap .beads)
 
         ( MetricsView, _ ) ->
             []
@@ -58,18 +58,18 @@ index id beads =
 {-| The new selection after one step. With nothing selected the first bead in
 view is selected.
 -}
-step : Int -> View -> Dir -> Maybe String -> List Bead -> Maybe String
-step today view dir sel beads =
-    case ( sel, Agile.columnsFor today view beads ) of
+step : Agile.Boards -> View -> Dir -> Maybe String -> List Bead -> Maybe String
+step boards view dir sel beads =
+    case ( sel, Agile.columnsFor boards view beads ) of
         ( Just id, Just cols ) ->
             if List.any (List.any (\b -> b.id == id) << .beads) cols then
                 kanban dir id (List.map .beads cols)
 
             else
-                linear dir sel (order today view beads)
+                linear dir sel (order boards view beads)
 
         _ ->
-            linear dir sel (order today view beads)
+            linear dir sel (order boards view beads)
 
 
 {-| One step up or down a flat list; a selection outside it goes to the first.
@@ -144,11 +144,11 @@ sideways dx c r cols =
 the status groups of the list, an epic with its children, a priority row of the
 matrix; elsewhere blocks of ten rows. Empty sections are left out.
 -}
-sections : Int -> View -> List Bead -> List (List Bead)
-sections today view beads =
+sections : Agile.Boards -> View -> List Bead -> List (List Bead)
+sections boards view beads =
     let
         flat =
-            order today view beads
+            order boards view beads
 
         chunks xs =
             if List.isEmpty xs then
@@ -157,7 +157,7 @@ sections today view beads =
             else
                 List.take 10 xs :: chunks (List.drop 10 xs)
     in
-    (case ( Agile.columnsFor today view beads, view ) of
+    (case ( Agile.columnsFor boards view beads, view ) of
         ( Just cols, _ ) ->
             List.map .beads cols
 
@@ -168,7 +168,7 @@ sections today view beads =
             Agile.epicGroups beads |> List.map (\g -> (Maybe.map List.singleton g.epic |> Maybe.withDefault []) ++ g.children)
 
         ( _, MatrixView ) ->
-            List.map (\p -> List.concatMap (\c -> Agile.matrixCell p c beads) (List.range 0 4)) (List.range 0 4)
+            Agile.matrixRows boards beads |> List.map (Tuple.second >> List.concatMap .beads)
 
         _ ->
             chunks flat

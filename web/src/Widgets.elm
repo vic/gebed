@@ -110,6 +110,13 @@ card select sel b =
 
           else
             chips b
+        , case b.run of
+            Just r ->
+                div [ class "cardrun", A.title ("latest agent run: " ++ r.agent) ]
+                    [ text ("⚙ " ++ String.join " · " (List.filter ((/=) "") [ r.model, r.effort ])) ]
+
+            Nothing ->
+                text ""
         , div [ class "cardfoot" ]
             [ span []
                 [ text

@@ -303,7 +303,7 @@ func TestLinks(t *testing.T) {
 // name missing from OpNames would leave an op that MCP cannot reach.
 func TestOpNamesMatchParseOp(t *testing.T) {
 	for _, n := range OpNames {
-		if n == "report" { // handled before parseOp, because it is several edits
+		if n == "report" || n == "setStage" || n == "setLabelValue" { // handled before parseOp, because they are several edits
 			continue
 		}
 		if _, err := parseOp(opJSON{Op: n}, "vic"); err != nil && strings.Contains(err.Error(), "unknown op") {
@@ -708,5 +708,22 @@ func TestRemoveRepo(t *testing.T) {
 	}
 	if rec := get(h, "DELETE", "/api/repos/proj", ""); rec.Code != 404 {
 		t.Errorf("unknown repo: %d", rec.Code)
+	}
+}
+
+func TestBoardEndpoint(t *testing.T) {
+	h, _ := newServer(t, brList)
+	rec := get(h, "GET", "/api/repos/proj/board/kanban", "")
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), `[{"title":"Waiting"`) {
+		t.Errorf("kanban: %d %s", rec.Code, rec.Body)
+	}
+	if rec := get(h, "GET", "/api/repos/proj/board/nope", ""); rec.Code != 404 {
+		t.Errorf("unknown view: %d", rec.Code)
+	}
+	if rec := get(h, "GET", "/api/repos/nope/board/kanban", ""); rec.Code != 404 {
+		t.Errorf("unknown repo: %d", rec.Code)
+	}
+	if rec := get(h, "GET", "/api/repos/proj/beads", ""); !strings.Contains(rec.Body.String(), `"run":null`) || !strings.Contains(rec.Body.String(), `"runs":[]`) {
+		t.Errorf("run fields: %s", rec.Body)
 	}
 }

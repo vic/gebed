@@ -181,7 +181,7 @@ func TestToolsCoverTheWebUI(t *testing.T) {
 		}
 	}
 	for _, p := range server.ReadPaths() {
-		want := strings.NewReplacer("{name}", "x", "{id}", "x").Replace(p)
+		want := strings.NewReplacer("{name}", "x", "{id}", "x", "{view}", "x").Replace(p)
 		if !paths[want] {
 			t.Errorf("no tool reads %s: every view the web UI shows needs an MCP tool", p)
 		}

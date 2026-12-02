@@ -1,4 +1,4 @@
-module Tokens exposing (Tokens, decoder, view)
+module Tokens exposing (Tokens, decoder, routing, view)
 
 {-| The tokenomics view: where the tokens of a repo went, read from the server
 (GET /tokens, also the gebed\_tokens MCP tool), so agents and the page agree.
@@ -326,3 +326,20 @@ epics titleOf t =
             )
             (List.filter (\( _, n ) -> n > 0) t.byEpic)
         )
+
+
+{-| The routing table as a panel, for the metrics view: which model and effort
+did which work, how often it succeeded, and at what cost per point.
+-}
+routing : Maybe Tokens -> Html msg
+routing mt =
+    case mt of
+        Just t ->
+            if List.isEmpty t.byRoute then
+                text ""
+
+            else
+                div [ class "metrics tokens" ] [ panel "Routing: model × effort, from agent runs" (routes t) ]
+
+        Nothing ->
+            text ""

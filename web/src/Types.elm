@@ -7,6 +7,8 @@ module Types exposing
     , EpicRef
     , Hit
     , Repo
+    , RunSpan
+    , RunTag
     , Session
     , Status(..)
     , beadDecoder
@@ -139,6 +141,8 @@ type alias Bead =
     , updatedMs : Int
     , closedMs : Maybe Int
     , closeReason : String
+    , run : Maybe RunTag
+    , runs : List RunSpan
     }
 
 
@@ -185,6 +189,8 @@ beadDecoder =
         |> andMap (D.field "updatedMs" D.int)
         |> andMap (D.field "closedMs" (D.nullable D.int))
         |> andMap (D.field "closeReason" D.string)
+        |> andMap (D.oneOf [ D.field "run" (D.nullable runTagDecoder), D.succeed Nothing ])
+        |> andMap (D.oneOf [ D.field "runs" (D.list runSpanDecoder), D.succeed [] ])
 
 
 type alias Comment =
@@ -289,3 +295,30 @@ hitDecoder =
 weightOf : Bead -> Int
 weightOf b =
     b.labels |> List.filter (String.startsWith "weight:") |> List.head |> Maybe.andThen (String.dropLeft 7 >> String.toInt) |> Maybe.withDefault 0
+
+
+{-| Who ran the latest agent run on a bead, from its run: comment.
+-}
+type alias RunTag =
+    { agent : String, model : String, effort : String }
+
+
+runTagDecoder : Decoder RunTag
+runTagDecoder =
+    D.map3 RunTag (str "agent") (str "model") (str "effort")
+
+
+{-| One agent run: when it started (Unix ms), how long it took, and the model.
+-}
+type alias RunSpan =
+    { startMs : Int, ms : Int, model : String }
+
+
+runSpanDecoder : Decoder RunSpan
+runSpanDecoder =
+    D.map3 RunSpan (D.oneOf [ D.field "startMs" D.int, D.succeed 0 ]) (D.oneOf [ D.field "durationMs" D.int, D.succeed 0 ]) (str "model")
+
+
+str : String -> Decoder String
+str name =
+    D.oneOf [ D.field name D.string, D.succeed "" ]

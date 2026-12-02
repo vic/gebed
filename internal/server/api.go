@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,34 @@ type depJSON struct {
 	Type string `json:"type"`
 }
 
+type runJSON struct {
+	Agent  string `json:"agent"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+type runSpanJSON struct {
+	Start      time.Time `json:"start"`
+	StartMs    int64     `json:"startMs"` // Unix ms, for the waterfall
+	DurationMs int       `json:"durationMs"`
+	Model      string    `json:"model"`
+}
+
+// runSummary turns the runs of one bead into its latest run and its spans, oldest first.
+func runSummary(rs []runs.Record) (*runJSON, []runSpanJSON) {
+	sorted := slices.Clone(rs)
+	slices.SortStableFunc(sorted, func(a, b runs.Record) int { return a.Start.Compare(b.Start) })
+	spans := make([]runSpanJSON, 0, len(sorted))
+	for _, r := range sorted {
+		spans = append(spans, runSpanJSON{r.Start, r.Start.UnixMilli(), r.DurationMs, r.Model})
+	}
+	if len(sorted) == 0 {
+		return nil, spans
+	}
+	last := sorted[len(sorted)-1]
+	return &runJSON{last.Agent, last.Model, last.Effort}, spans
+}
+
 type beadJSON struct {
 	ID             string     `json:"id"`
 	Title          string     `json:"title"`
@@ -67,9 +96,12 @@ type beadJSON struct {
 	DependentCount int        `json:"dependentCount"`
 	// Frees is how many open beads wait on this one, directly or through others
 	// (see dag.Gates); 0 for a bead that holds nothing up.
-	Frees int        `json:"frees"`
-	Deps  []depJSON  `json:"deps"`
-	Epics []epicJSON `json:"epics"`
+	Frees int       `json:"frees"`
+	Deps  []depJSON `json:"deps"`
+	// Run is the latest run on the bead; Runs are all of them, oldest first.
+	Run   *runJSON      `json:"run"`
+	Runs  []runSpanJSON `json:"runs"`
+	Epics []epicJSON    `json:"epics"`
 	// Unix milliseconds, for the waterfall; ClosedMs is nil while the bead is open.
 	// Due is the delivery day (YYYY-MM-DD in the local zone, empty when unset); the
 	// planned start is Due minus EstDays. EstDays is 0 when no estimate is set.
@@ -225,9 +257,16 @@ func (a *api) listBeads(w http.ResponseWriter, r *http.Request) {
 		frees[g.ID] = g.Frees
 	}
 	out := make([]beadJSON, 0, len(sn.beads))
-	for _, b := range sn.beads {
+	a.snaps.mu.Lock()
+	defer a.snaps.mu.Unlock()
+	for i, b := range sn.beads {
 		j := toJSON(b, sn.epics[b.ID.String()])
 		j.Frees = frees[b.ID.String()]
+		var rs []runs.Record
+		if i < len(sn.runs) {
+			rs = sn.runs[i]
+		}
+		j.Run, j.Runs = runSummary(rs)
 		out = append(out, j)
 	}
 	reply(w, http.StatusOK, out)

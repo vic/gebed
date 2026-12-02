@@ -1,31 +1,32 @@
 module Agile exposing
-    ( Col
+    ( Boards
+    , Col
     , EpicGroup
     , Flow
+    , Lane
     , WeekStat
+    , boardName
     , columnsFor
     , epicGroups
     , flow
-    , iterationCols
-    , matrixBuckets
-    , matrixCell
+    , laneDecoder
     , matrixRows
     , percentile
     , progress
-    , roadmapCols
     , storyCols
     , weekStart
     )
 
-{-| The agile views as pure data: epics, story map, roadmap, iterations, flow
-metrics and the impact/effort matrix. Rendering lives in Charts.
+{-| The agile views as data: epics, the story map and flow metrics are worked
+out here; the kanban, roadmap, waves and matrix boards come from the server.
 -}
 
-import Board
 import Calendar
+import Dict exposing (Dict)
+import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 import Keys exposing (View(..))
-import Schedule
-import Types exposing (Bead, Status(..), statusLabel, weightOf)
+import Types exposing (Bead, Status(..))
 
 
 {-| A board column: a title, a color name for CSS, a note under the title and
@@ -36,6 +37,7 @@ type alias Col =
     , accent : String
     , note : String
     , beads : List Bead
+    , move : Maybe E.Value
     }
 
 
@@ -54,48 +56,121 @@ isOpen b =
     b.status /= Closed && b.status /= Tombstone
 
 
-{-| The columns of every board-like view, so h and l mean the same everywhere.
+{-| A column of a board as the server computes it (GET /board/{view}, also the
+gebed\_board MCP tool): the bead ids in it, and `move`, the op that puts a bead
+there (the id is added when it is sent). Matrix rows carry their cells.
 -}
-columnsFor : Int -> View -> List Bead -> Maybe (List Col)
-columnsFor today view beads =
+type alias Lane =
+    { title : String
+    , accent : String
+    , note : String
+    , ids : List String
+    , move : Maybe E.Value
+    , cells : List Cell
+    }
+
+
+{-| One cell of a matrix row: its beads and the op that puts a bead there.
+-}
+type alias Cell =
+    { title : String, ids : List String, move : Maybe E.Value }
+
+
+moveField : Decoder (Maybe E.Value)
+moveField =
+    D.maybe (D.field "move" D.value)
+        |> D.map
+            (Maybe.andThen
+                (\v ->
+                    if v == E.null then
+                        Nothing
+
+                    else
+                        Just v
+                )
+            )
+
+
+ids : Decoder (List String)
+ids =
+    D.oneOf [ D.field "ids" (D.list D.string), D.succeed [] ]
+
+
+laneDecoder : Decoder Lane
+laneDecoder =
+    D.map6 Lane
+        (D.field "title" D.string)
+        (D.oneOf [ D.field "accent" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "note" D.string, D.succeed "" ])
+        ids
+        moveField
+        (D.oneOf [ D.field "cells" (D.list (D.map3 Cell (D.field "title" D.string) ids moveField)), D.succeed [] ])
+
+
+{-| The boards the server sent, by view name: kanban, roadmap, waves, matrix.
+-}
+type alias Boards =
+    Dict String (List Lane)
+
+
+{-| The server's name of a view's board, if it has one.
+-}
+boardName : View -> Maybe String
+boardName view =
     case view of
         KanbanView ->
-            Just
-                (List.map
-                    (\( s, bs ) -> { title = statusLabel s, accent = accentOf s, note = "", beads = bs })
-                    (Board.columns beads)
-                )
-
-        StoryMapView ->
-            Just (storyCols beads)
+            Just "kanban"
 
         RoadmapView ->
-            Just (roadmapCols today beads)
+            Just "roadmap"
 
         IterationsView ->
-            Just (iterationCols today beads)
+            Just "waves"
+
+        MatrixView ->
+            Just "matrix"
 
         _ ->
             Nothing
 
 
-accentOf : Status -> String
-accentOf s =
-    case s of
-        Open ->
-            "open"
+{-| A lane with its beads, in the server's order; an id not loaded is skipped.
+-}
+toCol : Dict String Bead -> Lane -> Col
+toCol byId l =
+    { title = l.title, accent = l.accent, note = l.note, beads = List.filterMap (\i -> Dict.get i byId) l.ids, move = l.move }
 
-        InProgress ->
-            "doing"
 
-        Blocked ->
-            "blocked"
+{-| The columns of every board-like view, so h and l mean the same everywhere.
+The story map is grouped here; the other boards come from the server.
+-}
+columnsFor : Boards -> View -> List Bead -> Maybe (List Col)
+columnsFor boards view beads =
+    case ( view, boardName view ) of
+        ( StoryMapView, _ ) ->
+            Just (storyCols beads)
 
-        Closed ->
-            "done"
+        ( MatrixView, _ ) ->
+            Nothing
+
+        ( _, Just name ) ->
+            Just (List.map (toCol (Dict.fromList (List.map (\b -> ( b.id, b )) beads))) (Dict.get name boards |> Maybe.withDefault []))
 
         _ ->
-            "other"
+            Nothing
+
+
+{-| The matrix as rows of cells, each cell a column of beads with its move.
+-}
+matrixRows : Boards -> List Bead -> List ( String, List Col )
+matrixRows boards beads =
+    let
+        byId =
+            Dict.fromList (List.map (\b -> ( b.id, b )) beads)
+    in
+    Dict.get "matrix" boards
+        |> Maybe.withDefault []
+        |> List.map (\r -> ( r.title, List.map (\c -> toCol byId { title = c.title, accent = "", note = "", ids = c.ids, move = c.move, cells = [] }) r.cells ))
 
 
 
@@ -161,59 +236,12 @@ storyCols beads =
                         , accent = "epic"
                         , note = String.fromInt done ++ "/" ++ String.fromInt total ++ " done"
                         , beads = e :: g.children
+                        , move = Nothing
                         }
 
                     Nothing ->
-                        { title = "No epic", accent = "other", note = String.fromInt total ++ " stories", beads = g.children }
+                        { title = "No epic", accent = "other", note = String.fromInt total ++ " stories", beads = g.children, move = Nothing }
             )
-
-
-
--- ROADMAP
-
-
-{-| Now: being worked on or due within two weeks. Next: work that frees other
-work (most freeing first), urgent, or due within
-six weeks. Later: everything else that is still open. Closed work is not shown.
--}
-roadmapCols : Int -> List Bead -> List Col
-roadmapCols today beads =
-    let
-        live =
-            List.filter isOpen beads
-
-        dueIn b =
-            Schedule.dueDay b |> Maybe.map (\d -> d - today)
-
-        isNow b =
-            b.status == InProgress || b.status == Blocked || (b.status == Open && (dueIn b |> Maybe.map (\n -> n <= 14) |> Maybe.withDefault False))
-
-        isNext b =
-            b.frees > 0 || b.priority <= 1 || (dueIn b |> Maybe.map (\n -> n <= 42) |> Maybe.withDefault False)
-
-        now =
-            List.filter isNow live
-
-        rest =
-            List.filter (not << isNow) live
-
-        next =
-            List.filter isNext rest
-
-        later =
-            List.filter (not << isNext) rest
-
-        col title accent note bs =
-            { title = title, accent = accent, note = note, beads = List.sortBy (\b -> ( negate b.frees, b.priority, b.id )) bs }
-    in
-    [ col "Now" "doing" "in progress, blocked, or due in 2 weeks" now
-    , col "Next" "open" "frees other work, urgent, or due in 6 weeks; most freeing first" next
-    , col "Later" "other" "everything else still open" later
-    ]
-
-
-
--- ITERATIONS
 
 
 {-| The Monday of the week that holds `day`. 1970-01-01 was a Thursday.
@@ -221,79 +249,6 @@ roadmapCols today beads =
 weekStart : Int -> Int
 weekStart day =
     day - modBy 7 (day + 3)
-
-
-span : Int -> String
-span from =
-    let
-        a =
-            Calendar.civil from
-
-        b =
-            Calendar.civil (from + 6)
-    in
-    Calendar.monthName a.month
-        ++ " "
-        ++ String.fromInt a.day
-        ++ " – "
-        ++ (if a.month == b.month then
-                ""
-
-            else
-                Calendar.monthName b.month ++ " "
-           )
-        ++ String.fromInt b.day
-
-
-{-| Overdue, then six weeks starting this one, then later, then unscheduled; the
-note of each is how many days of work it holds.
--}
-iterationCols : Int -> List Bead -> List Col
-iterationCols today beads =
-    let
-        cur =
-            weekStart today
-
-        live =
-            List.filter isOpen beads
-
-        due b =
-            Schedule.dueDay b
-
-        inWeek i b =
-            due b |> Maybe.map (\d -> d >= cur + 7 * i && d < cur + 7 * (i + 1)) |> Maybe.withDefault False
-
-        days bs =
-            String.fromInt (List.sum (List.map Schedule.width bs)) ++ " days of work"
-
-        col title accent bs =
-            { title = title, accent = accent, note = days bs, beads = byPrio bs }
-
-        weeks =
-            List.range 0 5
-                |> List.map
-                    (\i ->
-                        col
-                            (if i == 0 then
-                                "This week"
-
-                             else
-                                span (cur + 7 * i)
-                            )
-                            (if i == 0 then
-                                "doing"
-
-                             else
-                                "open"
-                            )
-                            (List.filter (inWeek i) live)
-                    )
-    in
-    col "Overdue" "blocked" (List.filter (\b -> due b |> Maybe.map (\d -> d < cur) |> Maybe.withDefault False) live)
-        :: weeks
-        ++ [ col "Later" "other" (List.filter (\b -> due b |> Maybe.map (\d -> d >= cur + 42) |> Maybe.withDefault False) live)
-           , col "Unscheduled" "other" (List.filter (\b -> due b == Nothing) live)
-           ]
 
 
 
@@ -379,69 +334,3 @@ flow today beads =
     , p85 = percentile 85 lead
     , p95 = percentile 95 lead
     }
-
-
-
--- IMPACT / EFFORT MATRIX
-
-
-{-| Impact rows: how much open work a bead frees (it waits on it, directly or
-through others), then urgency for the beads that free nothing.
--}
-matrixRows : List String
-matrixRows =
-    [ "frees 5+", "frees 2–4", "frees 1", "urgent P0–P1", "the rest" ]
-
-
-impactOf : Bead -> Int
-impactOf b =
-    if b.frees >= 5 then
-        0
-
-    else if b.frees >= 2 then
-        1
-
-    else if b.frees == 1 then
-        2
-
-    else if b.priority <= 1 then
-        3
-
-    else
-        4
-
-
-{-| Effort columns, in planned points (the weight:N label).
--}
-matrixBuckets : List String
-matrixBuckets =
-    [ "unweighed", "1–2 pts", "3–5 pts", "8 pts", "13+ pts" ]
-
-
-bucketOf : Bead -> Int
-bucketOf b =
-    let
-        w =
-            weightOf b
-    in
-    if w <= 0 then
-        0
-
-    else if w <= 2 then
-        1
-
-    else if w <= 5 then
-        2
-
-    else if w <= 8 then
-        3
-
-    else
-        4
-
-
-{-| The open beads of one cell, impact row by effort column, the most freeing first.
--}
-matrixCell : Int -> Int -> List Bead -> List Bead
-matrixCell row bucket beads =
-    beads |> List.filter (\b -> isOpen b && impactOf b == row && bucketOf b == bucket) |> List.sortBy (\b -> ( negate b.frees, b.id ))

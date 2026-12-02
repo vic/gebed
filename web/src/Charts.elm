@@ -261,23 +261,22 @@ leadTime f =
 -- IMPACT / EFFORT MATRIX
 
 
-viewMatrix : (String -> msg) -> Maybe String -> List Bead -> Html msg
-viewMatrix select sel beads =
+viewMatrix : (String -> msg) -> Maybe String -> List ( String, List Col ) -> Html msg
+viewMatrix select sel rows =
+    let
+        heads =
+            List.head rows |> Maybe.map (Tuple.second >> List.map .title) |> Maybe.withDefault []
+    in
     div [ class "matrix" ]
-        (div [ class "mrow mhead" ] (div [ class "mcell mlabel" ] [ text "impact \\ effort" ] :: List.map (\b -> div [ class "mcell" ] [ text b ]) Agile.matrixBuckets)
-            :: List.map
-                (\p ->
+        (div [ class "mrow mhead" ] (div [ class "mcell mlabel" ] [ text "impact \\ effort" ] :: List.map (\h -> div [ class "mcell" ] [ text h ]) heads)
+            :: List.indexedMap
+                (\p ( label, cells ) ->
                     div [ class "mrow" ]
-                        (div [ class "mcell mlabel" ] [ text (List.drop p Agile.matrixRows |> List.head |> Maybe.withDefault "") ]
-                            :: List.map
-                                (\c ->
-                                    div [ class ("mcell" ++ quick p c) ]
-                                        (List.map (mini select sel) (Agile.matrixCell p c beads))
-                                )
-                                (List.range 0 4)
+                        (div [ class "mcell mlabel" ] [ text label ]
+                            :: List.indexedMap (\c cell -> div [ class ("mcell" ++ quick p c) ] (List.map (mini select sel) cell.beads)) cells
                         )
                 )
-                (List.range 0 4)
+                rows
         )
 
 

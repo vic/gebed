@@ -157,7 +157,7 @@ root =
             , leaf "e" "epics" (Show EpicsView)
             , leaf "m" "story map" (Show StoryMapView)
             , leaf "r" "roadmap" (Show RoadmapView)
-            , leaf "i" "iterations" (Show IterationsView)
+            , leaf "i" "waves" (Show IterationsView)
             , leaf "f" "flow metrics" (Show FlowView)
             , leaf "x" "impact/effort matrix" (Show MatrixView)
             , leaf "d" "agent metrics" (Show MetricsView)
@@ -309,7 +309,7 @@ viewName v =
             "ROADMAP"
 
         IterationsView ->
-            "ITERATIONS"
+            "WAVES"
 
         FlowView ->
             "FLOW"

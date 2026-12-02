@@ -1,5 +1,8 @@
 module NavTest exposing (suite)
 
+import Agile
+import Board
+import Dict
 import Expect
 import Keys exposing (Dir(..), View(..))
 import Nav
@@ -31,6 +34,8 @@ bead id status prio =
     , updatedMs = 0
     , closedMs = Nothing
     , closeReason = ""
+    , run = Nothing
+    , runs = []
     }
 
 
@@ -43,7 +48,7 @@ beads =
 
 go : View -> Dir -> Maybe String -> Maybe String
 go view dir sel =
-    Nav.step 0 view dir sel beads
+    Nav.step (kanban beads) view dir sel beads
 
 
 suite : Test
@@ -72,28 +77,35 @@ suite =
                 [ go ListView Down (Just "a1"), go ListView Down (Just "a2"), go ListView Down (Just "c1") ]
                     |> Expect.equal [ Just "a2", Just "c1", Just "d1" ]
         , test "sections of the kanban are its columns, empty ones left out" <|
-            \_ -> Nav.sections 0 KanbanView beads |> List.map (List.map .id) |> Expect.equal [ [ "a1", "a2" ], [ "c1" ], [ "d1" ] ]
+            \_ -> Nav.sections (kanban beads) KanbanView beads |> List.map (List.map .id) |> Expect.equal [ [ "a1", "a2" ], [ "c1" ], [ "d1" ] ]
         , test "]] goes to the start of the next section, stopping at the last" <|
             \_ ->
                 let
                     secs =
-                        Nav.sections 0 KanbanView beads
+                        Nav.sections (kanban beads) KanbanView beads
                 in
                 [ Nav.section 1 (Just "a2") secs, Nav.section 1 (Just "c1") secs, Nav.section 1 (Just "d1") secs ] |> Expect.equal [ Just "c1", Just "d1", Just "d1" ]
         , test "[[ goes to the start of this section first, then the previous one" <|
             \_ ->
                 let
                     secs =
-                        Nav.sections 0 KanbanView beads
+                        Nav.sections (kanban beads) KanbanView beads
                 in
                 [ Nav.section -1 (Just "a2") secs, Nav.section -1 (Just "a1") secs, Nav.section -1 (Just "c1") secs ] |> Expect.equal [ Just "a1", Just "a1", Just "a1" ]
         , test "{ and } are the first and last bead of the section" <|
             \_ ->
                 let
                     secs =
-                        Nav.sections 0 KanbanView beads
+                        Nav.sections (kanban beads) KanbanView beads
                 in
                 [ Nav.edge -1 (Just "a2") secs, Nav.edge 1 (Just "a1") secs ] |> Expect.equal [ Just "a1", Just "a2" ]
         , test "h and l do nothing in the list" <|
             \_ -> go ListView Right (Just "a1") |> Expect.equal (Just "a1")
         ]
+
+
+{-| The kanban board the server would send, one lane per status, for these tests.
+-}
+kanban : List Bead -> Agile.Boards
+kanban bs =
+    Dict.singleton "kanban" (List.map (\( _, xs ) -> { title = "", accent = "", note = "", ids = List.map .id xs, move = Nothing, cells = [] }) (Board.columns bs))

@@ -81,6 +81,11 @@ var tools = []tool{
 			}
 			return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/unblock" + q, nil}
 		}},
+	{"gebed_board", "A board view as the web UI shows it: columns (kanban by wave stage, roadmap now/next/later, waves, or the impact by effort matrix), the bead ids in each, and move: the op that puts a bead in that column (add its id and send it to gebed's ops).",
+		[]prop{repo, {"view", "string", "kanban, roadmap, waves or matrix.", true}},
+		func(a args) call {
+			return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/board/" + esc(a.s("view")), nil}
+		}},
 	{"gebed_links", "List every cross-repo link of every repo, each end resolved to its current title and status.", nil,
 		func(args) call { return call{"GET", "/api/links", nil} }},
 	{"gebed_sessions", "List the live Claude Code sessions that can receive a mention.", nil,
@@ -101,6 +106,14 @@ var tools = []tool{
 		[]prop{repo, beadID, {"assignee", "string", "The owner, or empty for nobody.", false}},
 		func(a args) call {
 			return op("setAssignee", a, map[string]any{"id": a.s("id"), "assignee": a.s("assignee")})
+		}},
+	{"gebed_set_stage", "Move a bead to a wave stage: ready, active, verifying, verified, done, blocked or parked. gebed sets the status, the stage label and the owner the stage needs, and closes the bead for done.",
+		[]prop{repo, beadID, {"stage", "string", "ready, active, verifying, verified, done, blocked or parked.", true}},
+		func(a args) call { return op("setStage", a, map[string]any{"id": a.s("id"), "stage": a.s("stage")}) }},
+	{"gebed_set_label_value", "Set a key:value label, for example wave:3 or weight:5, replacing any other value of that key; an empty value removes it.",
+		[]prop{repo, beadID, {"key", "string", "The label key, for example wave.", true}, {"value", "string", "The value, or empty to remove the key.", false}},
+		func(a args) call {
+			return op("setLabelValue", a, map[string]any{"id": a.s("id"), "key": a.s("key"), "value": a.s("value")})
 		}},
 	{"gebed_set_title", "Rename a bead.",
 		[]prop{repo, beadID, {"title", "string", "New one-line title.", true}},
