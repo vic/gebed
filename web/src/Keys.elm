@@ -29,6 +29,7 @@ type View
     | FlowView
     | MatrixView
     | MetricsView
+    | RingsView
 
 
 type Dir
@@ -157,6 +158,7 @@ root =
             , leaf "f" "flow metrics" (Show FlowView)
             , leaf "x" "impact/effort matrix" (Show MatrixView)
             , leaf "d" "agent metrics" (Show MetricsView)
+            , leaf "p" "plan rings" (Show RingsView)
             ]
         , group "e"
             "edit"
@@ -314,6 +316,9 @@ viewName v =
         MetricsView ->
             "METRICS"
 
+        RingsView ->
+            "RINGS"
+
 
 {-| The always-visible hints of the status bar: the keys that matter in this view.
 -}
@@ -356,6 +361,9 @@ barHints v =
 
         MetricsView ->
             [ ( "SPC v d", "metrics" ) ] ++ common
+
+        RingsView ->
+            [ ( "click", "select" ), ( "SPC v p", "rings" ) ] ++ common
 
 
 {-| Every key sequence that does something from normal mode, with what it does:

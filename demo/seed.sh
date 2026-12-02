@@ -263,6 +263,29 @@ xdep ws redis
 xdep batch obs
 xdep prorate pg
 
+# the launch plan as nested rings (see the gebed-pm skill, Rings): a root epic,
+# three ring epics in order, and the six product epics as the goals of each ring.
+plan=$(at 45 br create "Orbit 1.0 launch plan" -t epic -p 0 --json | jq -r .id)
+prev=""
+while IFS='|' read -r ring title goals; do
+  [ -z "$ring" ] && continue
+  r=$(at 45 br create "$title" -t epic -p 1 --json | jq -r .id)
+  br label add "$r" ring --json >/dev/null
+  br dep add "$r" "$plan" -t parent-child --json >/dev/null
+  [ -n "$prev" ] && br dep add "$r" "$prev" -t blocks --json >/dev/null
+  for g in $goals; do br dep add "$(cat "$TMP/epic-$g")" "$r" -t parent-child --json >/dev/null; done
+  prev=$r
+done <<'EOF'
+r0|Foundation: accounts and messages|auth msg
+r1|Product: reach and find|notif search mobile
+r2|Revenue: plans and invoices|bill
+EOF
+# live stages: one bead under review, one verified and waiting for the wave to land
+br update "$(cat "$TMP/race")" --add-label=stage:verifying --assignee=qa --json >/dev/null
+br update "$(cat "$TMP/scroll")" --add-label=stage:verified --assignee= --json >/dev/null
+# a need that a longer path already gives (dunning > invoice > stripe): the audit flags it
+br dep add "$(cat "$TMP/dunning")" "$(cat "$TMP/stripe")" -t blocks --json >/dev/null
+
 # discussions: KEY|days ago|author|text
 while IFS='|' read -r key ago author text; do
   [ -z "$key" ] && continue

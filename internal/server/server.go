@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"gebed/internal/registry"
+	"gebed/internal/runs"
 	"gebed/internal/store"
 	"gebed/internal/theme"
 )
@@ -28,7 +29,7 @@ func New(reg *registry.Registry, run store.Runner, themes func() []theme.Scheme,
 	if err != nil {
 		panic(err) // static is embedded at build time; Sub only fails on a bad path literal
 	}
-	a := &api{reg: reg, run: run, themes: themes, peers: peers, user: user}
+	a := &api{reg: reg, run: run, themes: themes, peers: peers, user: user, runs: runs.NewBook()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/repos", a.listRepos)
 	mux.HandleFunc("GET /api/themes", a.listThemes)
@@ -43,6 +44,8 @@ func New(reg *registry.Registry, run store.Runner, themes func() []theme.Scheme,
 	mux.HandleFunc("GET /api/repos/{name}/metrics", a.repoMetrics)
 	mux.HandleFunc("GET /api/search", a.searchAll)
 	mux.HandleFunc("GET /api/repos/{name}/edges", a.listEdges)
+	mux.HandleFunc("GET /api/repos/{name}/audit", a.audit)
+	mux.HandleFunc("POST /api/runs/events", a.runEvent)
 	mux.HandleFunc("GET /api/repos/{name}/version", a.version)
 	mux.Handle("/", http.FileServerFS(sub))
 	return &Server{Handler: mux, a: a, reg: reg}

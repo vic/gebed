@@ -31,6 +31,7 @@ bead id kind status prio =
     , createdMs = 0
     , updatedMs = 0
     , closedMs = Nothing
+    , closeReason = ""
     }
 
 

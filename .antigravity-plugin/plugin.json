@@ -1,0 +1,11 @@
+{
+  "name": "gebed",
+  "description": "Beads of many repos in one place: plan and audit nested ring DAGs, track live agent work, ask and report through the gebed MCP server.",
+  "author": {
+    "name": "Victor Borja",
+    "url": "https://github.com/vic"
+  },
+  "homepage": "https://github.com/vic/gebed",
+  "repository": "https://github.com/vic/gebed",
+  "version": "0.2.0"
+}

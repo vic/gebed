@@ -28,6 +28,7 @@ bead id due days =
     , createdMs = 0
     , updatedMs = 0
     , closedMs = Nothing
+    , closeReason = ""
     }
 
 

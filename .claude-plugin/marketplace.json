@@ -1,0 +1,15 @@
+{
+  "name": "gebed",
+  "description": "gebed plugin: beads project manager skill and MCP tools",
+  "owner": {
+    "name": "Victor Borja",
+    "url": "https://github.com/vic"
+  },
+  "plugins": [
+    {
+      "name": "gebed",
+      "source": "./",
+      "description": "Beads of many repos in one place: plan and audit nested ring DAGs, track live agent work, ask and report through the gebed MCP server."
+    }
+  ]
+}

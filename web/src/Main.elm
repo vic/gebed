@@ -17,6 +17,7 @@ import Keys exposing (Action(..), ComposeKind(..), Dir(..), Outcome(..), View(..
 import Layout
 import Metrics exposing (Metrics)
 import Nav
+import Rings
 import Schedule
 import Scroll exposing (Place(..))
 import Stats
@@ -89,6 +90,9 @@ type alias Model =
     , flash : Maybe String
     , metrics : Maybe Metrics
     , edges : List Edge
+    , problems : List Rings.Problem
+    , ringFilter : List String
+    , phaseFilter : List String
     }
 
 
@@ -132,6 +136,7 @@ type Msg
     | GotComments String (Result Http.Error (List Comment))
     | GotSessions (Result Http.Error (List Session))
     | GotEdges String (Result Http.Error (List Edge))
+    | GotAudit String (Result Http.Error (List Rings.Problem))
     | GotVersion String (Result Http.Error String)
     | OpDone (Result String OpResult)
     | RepoAdded (Result String String)
@@ -146,9 +151,13 @@ type Msg
     | MentionNext
     | GotClock Int Int Int
     | GoView View
+    | Open
     | GotMetrics String (Result Http.Error Metrics)
     | ZoomBy Int
     | Select String
+    | ToggleRing String
+    | TogglePhase String
+    | ClearFilter
     | DragStart String Float
     | DragMove Float
     | DragEnd
@@ -195,6 +204,9 @@ main =
                   , flash = Nothing
                   , metrics = Nothing
                   , edges = []
+                  , problems = []
+                  , ringFilter = []
+                  , phaseFilter = []
                   }
                 , Cmd.batch [ getRepos, getThemes, getClock ]
                 )
@@ -320,6 +332,14 @@ getEdges name =
     Http.get
         { url = repoUrl name "/edges"
         , expect = Http.expectJson (GotEdges name) (D.list Types.edgeDecoder)
+        }
+
+
+getAudit : String -> Cmd Msg
+getAudit name =
+    Http.get
+        { url = repoUrl name "/audit"
+        , expect = Http.expectJson (GotAudit name) (D.list Rings.problemDecoder)
         }
 
 
@@ -473,6 +493,12 @@ refresh model =
                         else
                             []
                        )
+                    ++ (if model.view == RingsView then
+                            [ getEdges name, getAudit name ]
+
+                        else
+                            []
+                       )
                     ++ (if model.view == MetricsView then
                             [ getMetrics name ]
 
@@ -556,6 +582,9 @@ update msg model =
         GoView v ->
             run (Show v) model
 
+        Open ->
+            run OpenDetail model
+
         GotMetrics name result ->
             if model.current /= Just name then
                 ( model, Cmd.none )
@@ -572,7 +601,22 @@ update msg model =
             zoomBy d model
 
         Select id ->
-            ( { model | selId = Just id }, Cmd.none )
+            ( { model | selId = Just id }
+            , if model.view == RingsView then
+                reveal RingsView
+
+              else
+                Cmd.none
+            )
+
+        ToggleRing id ->
+            ( { model | ringFilter = toggle id model.ringFilter }, Cmd.none )
+
+        TogglePhase p ->
+            ( { model | phaseFilter = toggle p model.phaseFilter }, Cmd.none )
+
+        ClearFilter ->
+            ( { model | ringFilter = [], phaseFilter = [] }, Cmd.none )
 
         DragStart id x ->
             case model.beads of
@@ -653,8 +697,18 @@ update msg model =
         GotEdges _ (Err e) ->
             ( { model | flash = Just ("edges: " ++ httpError e) }, Cmd.none )
 
+        GotAudit name (Ok ps) ->
+            if model.current == Just name then
+                ( { model | problems = ps }, Cmd.none )
+
+            else
+                ( model, Cmd.none )
+
+        GotAudit _ (Err e) ->
+            ( { model | flash = Just ("audit: " ++ httpError e) }, Cmd.none )
+
         Pick name ->
-            ( { model | current = Just name, beads = Loading, metrics = Nothing, selId = Nothing, detail = Nothing, version = Nothing }
+            ( { model | current = Just name, beads = Loading, metrics = Nothing, problems = [], ringFilter = [], phaseFilter = [], selId = Nothing, detail = Nothing, version = Nothing }
             , getBeads name
             )
 
@@ -1063,6 +1117,9 @@ run action model =
                     ( GraphView, Just name ) ->
                         getEdges name
 
+                    ( RingsView, Just name ) ->
+                        Cmd.batch [ getEdges name, getAudit name ]
+
                     ( MetricsView, Just name ) ->
                         getMetrics name
 
@@ -1312,7 +1369,7 @@ view model =
         , viewTabs model
         , div [ class "app" ]
             [ div [ class "sidebar" ] (loaded model.repos (viewRepos model.current))
-            , div [ class "main", A.id "main" ] (viewMain model)
+            , div [ class "main", A.id "main", Html.Events.on "dblclick" (D.map (\_ -> Open) (D.field "target" Widgets.insideSel)) ] (viewMain model)
             , viewDetail model
             ]
         , viewFlash model
@@ -1399,6 +1456,9 @@ viewBodyWith model beads =
 
         GraphView ->
             [ viewGraph sel beads model.edges ]
+
+        RingsView ->
+            [ Rings.view { rings = model.ringFilter, phases = model.phaseFilter, toggleRing = ToggleRing, togglePhase = TogglePhase, clear = ClearFilter } Select sel model.problems beads model.edges ]
 
         WaterfallView ->
             [ viewWaterfall model sel beads ]
@@ -1800,7 +1860,7 @@ viewBar model =
                 ( "-DRAG-", "drag" )
 
             else
-                ( "-NORMAL-", "normal" )
+                ( "-" ++ Keys.viewName model.view ++ "-", "normal" )
 
         pending =
             model.pending
@@ -1826,6 +1886,7 @@ viewBar model =
                     ""
                 )
             ]
+        , span [ class "vstats" ] (List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) model.view (loadedBeads model) model.edges))
         , span [ class "hints" ]
             (List.map
                 (\( k, label ) -> span [ class "hint" ] [ span [ class "key" ] [ text k ], text (" " ++ label) ])
@@ -2179,7 +2240,8 @@ alignSelection which place =
 
 
 {-| The second top bar: every view as a tab with its count; the current one is
-highlighted and opens up into its own numbers.
+highlighted, the others muted. The current view's own numbers sit in the top
+bar, so a long summary never pushes the tabs around.
 -}
 viewTabs : Model -> Html Msg
 viewTabs model =
@@ -2193,17 +2255,10 @@ viewTabs model =
                     []
 
         tab v =
-            if v == model.view then
-                div [ class "tab current", onClick (GoView v) ]
-                    (span [ class "tabname" ] [ text (Keys.viewName v) ]
-                        :: List.map (\s -> span [ class "stat" ] [ text s ]) (Stats.summary model.today (clockOf model) v beads model.edges)
-                    )
-
-            else
-                div [ class "tab", onClick (GoView v) ]
-                    [ span [ class "tabname" ] [ text (Keys.viewName v) ]
-                    , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.edges) ]
-                    ]
+            div [ classList [ ( "tab", True ), ( "current", v == model.view ) ], onClick (GoView v) ]
+                [ span [ class "tabname" ] [ text (Keys.viewName v) ]
+                , span [ class "tabcount" ] [ text (Stats.tab model.today (clockOf model) v beads model.edges) ]
+                ]
     in
     div [ class "tabs" ] (List.map tab viewOrder)
 
@@ -2229,6 +2284,9 @@ reveal which =
             case which of
                 WaterfallView ->
                     ( "wf", 46 )
+
+                RingsView ->
+                    ( "rkpane", 0 )
 
                 _ ->
                     ( "main", 0 )
@@ -2527,7 +2585,7 @@ focusFinder =
 
 viewOrder : List View
 viewOrder =
-    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, FlowView, MetricsView, MatrixView ]
+    [ KanbanView, ListView, EpicsView, StoryMapView, RoadmapView, IterationsView, WaterfallView, GraphView, RingsView, FlowView, MetricsView, MatrixView ]
 
 
 {-| gt, gT, Tab, [v and ]v: the view `d` steps along viewOrder, wrapping around.
@@ -2607,3 +2665,24 @@ getMetrics name =
         { url = repoUrl name "/metrics"
         , expect = Http.expectJson (GotMetrics name) Metrics.decoder
         }
+
+
+{-| x added to the list, or taken out when it is there.
+-}
+toggle : String -> List String -> List String
+toggle x xs =
+    if List.member x xs then
+        List.filter ((/=) x) xs
+
+    else
+        x :: xs
+
+
+loadedBeads : Model -> List Bead
+loadedBeads model =
+    case model.beads of
+        Ready bs ->
+            bs
+
+        _ ->
+            []

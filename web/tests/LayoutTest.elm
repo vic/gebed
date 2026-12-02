@@ -28,6 +28,7 @@ bead id created closed =
     , createdMs = created
     , updatedMs = created + 10
     , closedMs = closed
+    , closeReason = ""
     }
 
 

@@ -36,3 +36,28 @@ func ParseTitle(s string) (Title, error) {
 }
 
 func (t Title) String() string { return t.s }
+
+// Description is the free text of a bead: 0 to 20000 characters. Empty means none.
+type Description struct{ s string }
+
+func ParseDescription(s string) (Description, error) {
+	if utf8.RuneCountInString(s) > 20000 {
+		return Description{}, fmt.Errorf("description must be at most 20000 characters")
+	}
+	return Description{s}, nil
+}
+
+func (d Description) String() string { return d.s }
+
+// Assignee is the owner of a bead: one line of 0 to 100 characters. Empty means nobody.
+type Assignee struct{ s string }
+
+func ParseAssignee(s string) (Assignee, error) {
+	s = strings.TrimSpace(s)
+	if utf8.RuneCountInString(s) > 100 || strings.ContainsAny(s, "\r\n") {
+		return Assignee{}, fmt.Errorf("assignee must be at most 100 characters on one line")
+	}
+	return Assignee{s}, nil
+}
+
+func (a Assignee) String() string { return a.s }

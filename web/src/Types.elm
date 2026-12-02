@@ -136,6 +136,7 @@ type alias Bead =
     , createdMs : Int
     , updatedMs : Int
     , closedMs : Maybe Int
+    , closeReason : String
     }
 
 
@@ -180,6 +181,7 @@ beadDecoder =
         |> andMap (D.field "createdMs" D.int)
         |> andMap (D.field "updatedMs" D.int)
         |> andMap (D.field "closedMs" (D.nullable D.int))
+        |> andMap (D.field "closeReason" D.string)
 
 
 type alias Comment =

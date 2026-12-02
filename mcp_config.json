@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "gebed": {
+      "command": "gebed",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

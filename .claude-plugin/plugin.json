@@ -1,0 +1,63 @@
+{
+  "name": "gebed",
+  "description": "Beads of many repos in one place: plan and audit nested ring DAGs, track live agent work, ask and report through the gebed MCP server.",
+  "author": {
+    "name": "Victor Borja",
+    "url": "https://github.com/vic"
+  },
+  "homepage": "https://github.com/vic/gebed",
+  "repository": "https://github.com/vic/gebed",
+  "license": "Apache-2.0",
+  "keywords": [
+    "beads",
+    "project-management",
+    "dag",
+    "agents",
+    "mcp"
+  ],
+  "mcpServers": {
+    "gebed": {
+      "command": "gebed",
+      "args": [
+        "mcp"
+      ]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "gebed hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "gebed hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "gebed hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

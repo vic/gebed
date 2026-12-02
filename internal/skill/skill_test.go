@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gebed"
 	"gebed/internal/mcp"
 )
 
@@ -48,10 +49,7 @@ func TestInstallRefusesSymlink(t *testing.T) {
 // Every MCP tool must be explained in the skill, and the skill must not name a
 // tool that does not exist.
 func TestSkillNamesRealTools(t *testing.T) {
-	b, err := files.ReadFile(Name + "/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	b := gebed.Skill
 	for _, n := range mcp.ToolNames() {
 		if !strings.Contains(string(b), "`"+n+"`") {
 			t.Errorf("skill does not explain tool %s", n)

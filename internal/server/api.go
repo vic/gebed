@@ -12,6 +12,7 @@ import (
 	"gebed/internal/model"
 	"gebed/internal/peer"
 	"gebed/internal/registry"
+	"gebed/internal/runs"
 	"gebed/internal/store"
 	"gebed/internal/theme"
 )
@@ -30,6 +31,7 @@ type api struct {
 	user   string // author of comments written in the UI
 	snaps  snapshots
 	write  sync.Mutex
+	runs   *runs.Book
 }
 
 type repoJSON struct {

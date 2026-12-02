@@ -2,7 +2,7 @@
 
 [![Sponsor](https://img.shields.io/badge/sponsor-vic-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/vic)
 
-![gebed: kanban, epics, waterfall zoom to the minute, flow metrics, search and agents, all from the keyboard](demo/demo.gif)
+![gebed: kanban, epics, waterfall zoom to the minute, the plan as nested rings with its audit, flow metrics, search and agents, all from the keyboard](demo/demo.gif)
 
 gebed is a small web app for your beads. If you track work with `br` or `bd` in a few different repos, gebed puts all of it in one browser tab: you can see it, edit it, and talk about it there.
 
@@ -21,7 +21,7 @@ It remembers the repos you gave it. Open the address and you're in.
 
 ## Moving around
 
-It opens on a kanban board. It's keyboard first, like vim: `h` `j` `k` `l` move between and inside the columns, and the bar at the top always shows the mode (`-NORMAL-`), a few numbers about the view, and the keys that matter right now.
+It opens on a kanban board. It's keyboard first, like vim: `h` `j` `k` `l` move between and inside the columns, and the bar at the top always shows the mode (the current view, like `-KANBAN-`, or `-FIND-` while you search), a few numbers about the view, and the keys that matter right now.
 
 The capital letters move things. `H` and `L` move the selected card to the column on its left or right, and `J` and `K` lower or raise its priority. `Enter` opens the bead's discussion, `c` comments, `a` asks the agent, `n` makes a new bead. `SPC` opens a little popup that shows what each next key does, and `?` lists them all.
 
@@ -47,16 +47,22 @@ Write `@name` in a comment and gebed sends it to the running Claude Code session
 
 Claude Code integration only works on Linux for now, because that's where gebed can find live sessions.
 
-## Claude Code
+## Agents
 
-gebed has an MCP server that can do anything you can do in the browser, plus a skill that teaches an agent how to plan and land work across repos with it:
+gebed has an MCP server that can do anything you can do in the browser, plus the `gebed-pm` skill that teaches an agent how to plan, audit and land work across repos with it. This repo is a plugin for Claude Code, an extension for Gemini CLI and a plugin for Antigravity, so one install brings both. The `gebed` binary must be on your `PATH`.
 
 ```console
-$ claude mcp add gebed -- gebed mcp
-$ gebed skill install
+$ claude plugin marketplace add vic/gebed
+$ claude plugin install gebed@gebed
+
+$ gemini extensions install https://github.com/vic/gebed
+
+$ agy plugin install <path to a checkout of this repo>
 ```
 
-Keep `gebed` running while the agent works, the MCP tools talk to it. Ask your agents to load gebed SKILL.
+Agent harnesses that only read skills find it at `skills/gebed-pm/SKILL.md`. `gebed skill install -to <skills dir>` copies it there.
+
+Keep `gebed` running while the agent works, the MCP tools talk to it. In Claude Code and Antigravity the plugin also adds hooks: give a subagent `bead:<repo>/<id>` in its description or brief, and gebed records its run (model, effort, time, tool calls, tokens) as a comment on that bead.
 
 ## Build
 
@@ -74,7 +80,7 @@ Releases ship static binaries for Linux and macOS, amd64 and arm64.
 
 ## The demo
 
-The GIF at the top is recorded from the real app. `demo/seed.sh` builds a dummy product with six epics, fifty-odd beads with weeks of history, discussions, agent reports and plans (two `br` repos and one `bd` repo), and `demo/record.sh` plays a scripted tour in headless Chromium and encodes `docs/demo.gif`:
+The GIF at the top is recorded from the real app. `demo/seed.sh` builds a dummy product with six epics planned as three nested rings, sixty-odd beads with weeks of history, discussions, agent reports and plans (two `br` repos and one `bd` repo), and `demo/record.sh` plays a scripted tour in headless Chromium and encodes `demo/demo.gif`:
 
 ```console
 $ nix develop

@@ -30,6 +30,12 @@ func main() {
 		installSkill(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		if err := hook(os.Stdin, os.Stdout, gebedURL(), postJSON); err != nil {
+			log.Printf("gebed hook: %v", err)
+		}
+		return
+	}
 	addr := flag.String("addr", "127.0.0.1:7878", "listen address (loopback only by default)")
 	claude := flag.String("claude", "", "Claude Code config dir (default ~/.claude)")
 	flag.Parse()
@@ -116,11 +122,7 @@ func installSkill(args []string) {
 // messages; logs go to stderr.
 func serveMCP(args []string) {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
-	def := os.Getenv("GEBED_URL")
-	if def == "" {
-		def = "http://127.0.0.1:7878"
-	}
-	base := fs.String("url", def, "base URL of the running gebed (env GEBED_URL)")
+	base := fs.String("url", gebedURL(), "base URL of the running gebed (env GEBED_URL)")
 	if err := fs.Parse(args); err != nil {
 		log.Fatal(err)
 	}
@@ -128,4 +130,12 @@ func serveMCP(args []string) {
 	if err := s.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// gebedURL is where a running gebed listens: $GEBED_URL, else the default address.
+func gebedURL() string {
+	if u := os.Getenv("GEBED_URL"); u != "" {
+		return u
+	}
+	return "http://127.0.0.1:7878"
 }

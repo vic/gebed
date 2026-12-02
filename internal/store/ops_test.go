@@ -24,8 +24,12 @@ func TestArgv(t *testing.T) {
 	}{
 		"title with leading dash stays inside its flag": {SetTitle{id, dash},
 			[]string{"update", "x-1", "--title=-rf everything", "--json"}},
-		"create": {Create{dash, model.Bug, must(model.ParsePriority(0))},
+		"create": {Create{dash, model.Bug, must(model.ParsePriority(0)), model.Description{}},
 			[]string{"create", "--title=-rf everything", "--type=bug", "--priority=0", "--json"}},
+		"create with description": {Create{dash, model.Task, must(model.ParsePriority(1)), must(model.ParseDescription("Files: a/, -b"))},
+			[]string{"create", "--title=-rf everything", "--type=task", "--priority=1", "--json", "--description=Files: a/, -b"}},
+		"assignee":       {SetAssignee{id, must(model.ParseAssignee("auditor"))}, []string{"update", "x-1", "--assignee=auditor", "--json"}},
+		"assignee clear": {SetAssignee{id, model.Assignee{}}, []string{"update", "x-1", "--assignee=", "--json"}},
 		"status":         {SetStatus{id, model.InProgress}, []string{"update", "x-1", "--status=in_progress", "--json"}},
 		"label":          {AddLabel{id, must(model.ParseLabel("ui"))}, []string{"label", "add", "x-1", "ui", "--json"}},
 		"close":          {Close{id, "done"}, []string{"close", "x-1", "--json", "--reason=done"}},
@@ -45,16 +49,16 @@ func TestApplyReturnsIDs(t *testing.T) {
 	}
 	c := &CLI{Backend: Br}
 	c.Run = run(`{"id":"new-1","title":"t"}`)
-	got, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2))})
+	got, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2)), model.Description{}})
 	if err != nil || got.String() != "new-1" {
 		t.Fatalf("object: %v %v", got, err)
 	}
 	c.Run = run(`[{"id":"new-2"}]`)
-	if got, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2))}); err != nil || got.String() != "new-2" {
+	if got, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2)), model.Description{}}); err != nil || got.String() != "new-2" {
 		t.Fatalf("array: %v %v", got, err)
 	}
 	c.Run = run(`not json`)
-	if _, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2))}); err == nil {
+	if _, err := c.Apply(context.Background(), Create{must(model.ParseTitle("t")), model.Task, must(model.ParsePriority(2)), model.Description{}}); err == nil {
 		t.Fatal("garbage create output accepted")
 	}
 	id := must(model.ParseID("x-1"))

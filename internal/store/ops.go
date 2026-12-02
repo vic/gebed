@@ -19,9 +19,10 @@ type Op interface {
 }
 
 type Create struct {
-	Title    model.Title
-	Kind     model.Kind
-	Priority model.Priority
+	Title       model.Title
+	Kind        model.Kind
+	Priority    model.Priority
+	Description model.Description
 }
 
 type SetTitle struct {
@@ -65,8 +66,12 @@ type AddDep struct {
 }
 
 func (o Create) argv() []string {
-	return []string{"create", "--title=" + o.Title.String(), "--type=" + o.Kind.String(),
+	a := []string{"create", "--title=" + o.Title.String(), "--type=" + o.Kind.String(),
 		"--priority=" + strconv.Itoa(o.Priority.Int()), "--json"}
+	if d := o.Description.String(); d != "" {
+		a = append(a, "--description="+d)
+	}
+	return a
 }
 func (o SetTitle) target() (model.ID, bool) { return o.ID, true }
 func (o SetTitle) argv() []string {
@@ -172,3 +177,15 @@ func (o RemoveDep) argv() []string {
 	return []string{"dep", "remove", o.From.String(), o.On.String(), "--json"}
 }
 func (o RemoveDep) target() (model.ID, bool) { return o.From, true }
+
+// SetAssignee sets the owner of a bead; an empty Assignee removes the owner.
+// br keeps the status as it is.
+type SetAssignee struct {
+	ID       model.ID
+	Assignee model.Assignee
+}
+
+func (o SetAssignee) argv() []string {
+	return []string{"update", o.ID.String(), "--assignee=" + o.Assignee.String(), "--json"}
+}
+func (o SetAssignee) target() (model.ID, bool) { return o.ID, true }

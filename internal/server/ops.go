@@ -12,33 +12,35 @@ import (
 
 // opJSON is the wire form of an edit; parseOp turns it into a validated store.Op.
 type opJSON struct {
-	Op         string `json:"op"`
-	ID         string `json:"id"`
-	From       string `json:"from"`
-	On         string `json:"on"`
-	Title      string `json:"title"`
-	Kind       string `json:"kind"`
-	Status     string `json:"status"`
-	Label      string `json:"label"`
-	Reason     string `json:"reason"`
-	Type       string `json:"type"`
-	Priority   int    `json:"priority"`
-	Text       string `json:"text"`
-	Due        string `json:"due"`
-	Days       int    `json:"days"`
-	Minutes    int    `json:"minutes"`
-	Agent      string `json:"agent"`
-	Outcome    string `json:"outcome"`
-	Weight     int    `json:"weight"`
-	Complexity int    `json:"complexity"`
-	Attempts   int    `json:"attempts"`
-	Tokens     int    `json:"tokens"`
-	CostCents  int    `json:"costCents"`
-	TestsPass  int    `json:"testsPass"`
-	TestsFail  int    `json:"testsFail"`
-	Capacity   int    `json:"capacity"`
-	Confidence int    `json:"confidence"`
-	Findings   string `json:"findings"`
+	Op          string `json:"op"`
+	ID          string `json:"id"`
+	From        string `json:"from"`
+	On          string `json:"on"`
+	Title       string `json:"title"`
+	Kind        string `json:"kind"`
+	Status      string `json:"status"`
+	Label       string `json:"label"`
+	Reason      string `json:"reason"`
+	Type        string `json:"type"`
+	Priority    int    `json:"priority"`
+	Text        string `json:"text"`
+	Due         string `json:"due"`
+	Days        int    `json:"days"`
+	Minutes     int    `json:"minutes"`
+	Agent       string `json:"agent"`
+	Outcome     string `json:"outcome"`
+	Weight      int    `json:"weight"`
+	Complexity  int    `json:"complexity"`
+	Attempts    int    `json:"attempts"`
+	Tokens      int    `json:"tokens"`
+	CostCents   int    `json:"costCents"`
+	TestsPass   int    `json:"testsPass"`
+	TestsFail   int    `json:"testsFail"`
+	Capacity    int    `json:"capacity"`
+	Confidence  int    `json:"confidence"`
+	Findings    string `json:"findings"`
+	Description string `json:"description"`
+	Assignee    string `json:"assignee"`
 }
 
 func parseOp(o opJSON, user string) (store.Op, error) {
@@ -63,7 +65,17 @@ func parseOp(o opJSON, user string) (store.Op, error) {
 		if err != nil {
 			return nil, err
 		}
-		return store.Create{Title: t, Kind: k, Priority: p}, nil
+		d, err := model.ParseDescription(o.Description)
+		if err != nil {
+			return nil, err
+		}
+		return store.Create{Title: t, Kind: k, Priority: p, Description: d}, nil
+	case "setAssignee":
+		as, err := model.ParseAssignee(o.Assignee)
+		if err := firstErr(needID(), err); err != nil {
+			return nil, err
+		}
+		return store.SetAssignee{ID: id, Assignee: as}, nil
 	case "setTitle":
 		t, err := model.ParseTitle(o.Title)
 		if err := firstErr(needID(), err); err != nil {
@@ -183,7 +195,7 @@ func (a *api) applyOp(w http.ResponseWriter, r *http.Request) {
 }
 
 // OpNames lists every op parseOp accepts; the MCP server must expose each one.
-var OpNames = []string{"create", "setTitle", "setStatus", "setPriority", "addLabel", "removeLabel", "close", "reopen", "addDep", "addComment", "setSchedule", "removeDep", "report"}
+var OpNames = []string{"create", "setTitle", "setStatus", "setPriority", "addLabel", "removeLabel", "close", "reopen", "addDep", "addComment", "setSchedule", "setAssignee", "removeDep", "report"}
 
 // scheduleMinutes reads the length of a task: days or minutes, one of them.
 func scheduleMinutes(days, minutes int) (model.Minutes, error) {

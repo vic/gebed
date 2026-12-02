@@ -40,6 +40,11 @@ summary today clock view beads edges =
             , n (List.length (List.filter (\e -> e.toRepo /= "") edges)) "cross-repo"
             ]
 
+        RingsView ->
+            [ n (count (\b -> List.member "ring" b.labels) beads) "rings"
+            , n (count (\b -> List.member "stage:verified" b.labels) beads) "verified"
+            ]
+
         EpicsView ->
             let
                 groups =
@@ -107,6 +112,9 @@ tab today clock view beads edges =
 
         GraphView ->
             k (List.length edges)
+
+        RingsView ->
+            k (count (\b -> List.member "ring" b.labels) beads)
 
         WaterfallView ->
             k (List.length (List.filter .scheduled (Timeline.spans clock beads)))

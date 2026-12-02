@@ -55,7 +55,7 @@ function writeList() {
 
 // ------------------------------------------------------------------- input
 const SHIFTED = new Set([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ<>?+{}:\"~!@#$%^&*()_|"]);
-const CODES = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, " ": 32 };
+const CODES = { Enter: 13, Escape: 27, Backspace: 8, Tab: 9, " ": 32, ArrowUp: 38, ArrowDown: 40 };
 async function press(k, mods = 0) {
   const code = CODES[k] ?? k.toUpperCase().charCodeAt(0);
   const text = k === "Enter" ? "\r" : k.length === 1 ? k : undefined;
@@ -87,11 +87,15 @@ async function installOverlays() {
     css.textContent = \`
       #kc { position: fixed; right: 14px; bottom: 14px; display: flex; gap: 6px; z-index: 99999; pointer-events: none; }
       #kc span { font: 600 15px ui-monospace, monospace; background: #f9e2af; color: #1e1e2e; padding: 4px 10px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+      #ptr { position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 3px solid #f9e2af; z-index: 99999; pointer-events: none; opacity: 0; transition: left .5s, top .5s, opacity .2s; }
+      #ptr.hit { animation: hit .5s; } @keyframes hit { 50% { transform: scale(1.8); } }
       #cap { position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 99999; pointer-events: none; font: 600 16px ui-sans-serif, system-ui, sans-serif; background: rgba(17,17,27,.92); color: #cdd6f4; padding: 7px 16px; border-radius: 999px; border: 1px solid #585b70; box-shadow: 0 4px 16px rgba(0,0,0,.5); opacity: 0; transition: opacity .25s; white-space: nowrap; }
     \`;
     document.head.appendChild(css);
     const kc = document.createElement('div'); kc.id = 'kc'; document.body.appendChild(kc);
     const cap = document.createElement('div'); cap.id = 'cap'; document.body.appendChild(cap);
+    const ptr = document.createElement('div'); ptr.id = 'ptr'; document.body.appendChild(ptr);
+    window.__ptr = (x, y, hit) => { ptr.style.opacity = 1; ptr.style.left = x + 'px'; ptr.style.top = y + 'px'; if (hit) { ptr.classList.remove('hit'); void ptr.offsetWidth; ptr.classList.add('hit'); } };
     const names = { ' ': 'SPC', Enter: '⏎', Escape: 'Esc', Backspace: '⌫', Tab: 'Tab' };
     document.addEventListener('keydown', (e) => {
       if (e.key.length > 1 && !names[e.key]) return;
@@ -106,6 +110,51 @@ async function installOverlays() {
   })()`);
 }
 const caption = (t) => run(`window.__cap(${JSON.stringify(t)})`);
+const hidePointer = () => run(`document.getElementById('ptr').style.opacity = 0`);
+// The centre of the rings box whose text contains `text`, in page pixels.
+async function boxAt(text) {
+  const r = await run(`(() => {
+    const g = [...document.querySelectorAll('.rk-svg g')].find((g) => g.textContent.includes(${JSON.stringify(text)}));
+    if (!g) return null;
+    g.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return true;
+  })()`);
+  if (!r.result.result.value) throw new Error(`no rings box with ${text}`);
+  await sleep(900); // the smooth scroll settles
+  return (await run(`(() => {
+    const g = [...document.querySelectorAll('.rk-svg g')].find((g) => g.textContent.includes(${JSON.stringify(text)}));
+    const b = g.querySelector('rect').getBoundingClientRect();
+    return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)];
+  })()`)).result.result.value;
+}
+// Double click at x,y with the pointer overlay showing where.
+async function doubleClick([x, y]) {
+  await run(`window.__ptr(${x}, ${y}, false)`);
+  await sleep(700);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  for (const n of [1, 2]) {
+    await run(`window.__ptr(${x}, ${y}, true)`);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: n });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: n });
+    await sleep(130);
+  }
+}
+const scrollPane = (dy) => run(`document.querySelector('.rk-pane').scrollBy({ top: ${dy}, behavior: 'smooth' })`);
+// The centre of the element an expression finds, in page pixels.
+async function centerOf(expr) {
+  const v = (await run(`(() => { const e = ${expr}; if (!e) return null; const b = e.getBoundingClientRect(); return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)]; })()`)).result.result.value;
+  if (!v) throw new Error(`nothing at ${expr}`);
+  return v;
+}
+// One click at x,y with the pointer overlay showing where.
+async function click([x, y]) {
+  await run(`window.__ptr(${x}, ${y}, false)`);
+  await sleep(650);
+  await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  await run(`window.__ptr(${x}, ${y}, true)`);
+  await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+  await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+}
 const view = async () => (await run(`document.querySelector('.tab.current .tabname')?.textContent`)).result.result.value;
 
 // ------------------------------------------------------------------- tour
@@ -186,6 +235,37 @@ await keys("0", 500);
 await sleep(900);
 
 await next("Dependency graph, with links across repos", 2400);
+await next("Rings: the plan as nested epics. A box is an epic, an arrow is a need", 3000);
+await caption("Every ring is a band in its state color, with stats, tags, Start and ETA");
+await sleep(3000);
+await caption("The audit checks the plan: this need is already given by a longer path");
+await sleep(2600);
+await caption("R0, then R1, then R2: each ring is a working system the next one extends");
+// scroll the whole plan in 8 steps, whatever its height
+const rest = (await run(`(() => { const p = document.querySelector('.rk-pane'); return p.scrollHeight - p.clientHeight; })()`)).result.result.value;
+for (let i = 0; i < 8; i++) {
+  await scrollPane(Math.ceil(rest / 8));
+  await sleep(600);
+}
+await sleep(600);
+await caption("The ring list filters the plan: click a ring to see only that ring");
+await click(await centerOf(`[...document.querySelectorAll('.rk-ring')][1]`));
+await sleep(2600);
+await caption("State pills filter too: only the active work in that ring");
+await click(await centerOf(`document.querySelector('.rk-key.active')`));
+await sleep(2600);
+await caption("clear brings the whole plan back");
+await click(await centerOf(`document.querySelector('.rk-clear')`));
+await sleep(1800);
+await caption("Click a card in the live queue: the plan scrolls to it");
+await click(await centerOf(`[...document.querySelectorAll('.rk-q')].find((e) => e.textContent.includes('Proration'))`));
+await sleep(2600);
+await caption("Double click any card to open its discussion");
+await doubleClick(await boxAt("Fix token refresh"));
+await sleep(3200);
+await hidePointer();
+await press("Escape");
+await sleep(500);
 await next("Flow: burnup, throughput, lead time", 2400);
 await next("Metrics from what agents report: velocity, forecast, success, rework, cost", 4200);
 await next("Impact and effort matrix", 2000);
@@ -211,13 +291,16 @@ await keys("[ r", 300);
 await keys("[ r", 300);
 await sleep(1200);
 
-await caption("base16 and base24 themes");
+await caption("SPC t: 612 base16 and base24 themes, fuzzy, with a live preview");
+await keys("SPC t", 300);
+await type("gruvbox", 70);
+await sleep(1000);
 for (const _ of [0, 1, 2]) {
-  await keys("SPC t n", 220);
-  await sleep(1100);
+  await press("ArrowDown");
+  await sleep(900);
 }
-await keys("SPC t n", 220);
-await keys("SPC t n", 220);
+await press("Escape"); // Esc goes back to the theme you had
+await sleep(500);
 await keys("SPC v k", 220);
 await caption("All of it from the keyboard. Agents get the same power through MCP.");
 await sleep(3000);

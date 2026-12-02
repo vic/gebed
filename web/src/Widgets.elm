@@ -2,6 +2,7 @@ module Widgets exposing
     ( card
     , chips
     , dueText
+    , insideSel
     , prioBadge
     , statusClass
     )
@@ -12,6 +13,7 @@ module Widgets exposing
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A exposing (class, classList)
 import Html.Events exposing (onClick)
+import Json.Decode as D
 import Types exposing (Bead, Status(..))
 
 
@@ -138,3 +140,21 @@ card select sel b =
                 ]
             ]
         ]
+
+
+{-| Succeeds when the element or one of its parents is the selected card: every
+view marks it with the class "current". A double click first clicks twice, so
+the card under the pointer is already selected; a double click on empty space
+finds no "current" and does nothing. classList works for HTML and SVG alike.
+-}
+insideSel : D.Decoder ()
+insideSel =
+    D.field "classList" (D.field "value" D.string)
+        |> D.andThen
+            (\cls ->
+                if List.member "current" (String.words cls) then
+                    D.succeed ()
+
+                else
+                    D.field "parentElement" (D.lazy (\_ -> insideSel))
+            )

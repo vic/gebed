@@ -70,6 +70,8 @@ var tools = []tool{
 		func(a args) call { return call{"GET", beadPath(a, "/comments"), nil} }},
 	{"gebed_edges", "List the dependency edges of a repo, cross-repo links included.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/edges", nil} }},
+	{"gebed_audit", "Audit the ring plan of a repo: cycles, redundant needs, ring skips, backward needs, unrefined epics, status order, stale owners and orphans. An empty list means clean. Run it after every plan change.", []prop{repo},
+		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/audit", nil} }},
 	{"gebed_links", "List every cross-repo link of every repo, each end resolved to its current title and status.", nil,
 		func(args) call { return call{"GET", "/api/links", nil} }},
 	{"gebed_sessions", "List the live Claude Code sessions that can receive a mention.", nil,
@@ -81,9 +83,15 @@ var tools = []tool{
 		[]prop{repo,
 			{"title", "string", "One-line title.", true},
 			{"kind", "string", "Issue type: task, bug, feature, epic, chore, docs or question.", true},
-			{"priority", "integer", "0 (critical) to 4 (backlog).", true}},
+			{"priority", "integer", "0 (critical) to 4 (backlog).", true},
+			{"description", "string", "Free text. Put the owned files on one line: Files: a/, b.go", false}},
 		func(a args) call {
-			return op("create", a, map[string]any{"title": a.s("title"), "kind": a.s("kind"), "priority": a.i("priority")})
+			return op("create", a, map[string]any{"title": a.s("title"), "kind": a.s("kind"), "priority": a.i("priority"), "description": a.s("description")})
+		}},
+	{"gebed_set_assignee", "Set the owner of a bead. An empty assignee removes the owner. The status stays as it is.",
+		[]prop{repo, beadID, {"assignee", "string", "The owner, or empty for nobody.", false}},
+		func(a args) call {
+			return op("setAssignee", a, map[string]any{"id": a.s("id"), "assignee": a.s("assignee")})
 		}},
 	{"gebed_set_title", "Rename a bead.",
 		[]prop{repo, beadID, {"title", "string", "New one-line title.", true}},

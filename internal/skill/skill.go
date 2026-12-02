@@ -1,16 +1,14 @@
-// Package skill ships the Claude Code skill that lets an agent act as project
-// manager over gebed.
+// Package skill installs the gebed-pm skill (skills/gebed-pm/SKILL.md) into a
+// skills directory of any agent harness.
 package skill
 
 import (
-	"embed"
 	"fmt"
 	"os"
 	"path/filepath"
-)
 
-//go:embed gebed-pm/SKILL.md
-var files embed.FS
+	"gebed"
+)
 
 // Name is the skill directory name.
 const Name = "gebed-pm"
@@ -19,10 +17,7 @@ const Name = "gebed-pm"
 // path. It fails when skillsDir is read-only (for example a directory the
 // system manages), and it never replaces a symlink.
 func Install(skillsDir string) (string, error) {
-	b, err := files.ReadFile(Name + "/SKILL.md")
-	if err != nil {
-		return "", err
-	}
+	b := gebed.Skill
 	dir := filepath.Join(skillsDir, Name)
 	dst := filepath.Join(dir, "SKILL.md")
 	if fi, err := os.Lstat(dst); err == nil && fi.Mode()&os.ModeSymlink != 0 {
