@@ -21,7 +21,8 @@ func id(s string) model.ID {
 }
 
 func (p *plan) bead(name string, k model.Kind, st model.Status, labels ...string) {
-	p.beads = append(p.beads, model.Bead{ID: id(name), Title: name, Kind: k, Status: st, Labels: labels})
+	p.beads = append(p.beads, model.Bead{ID: id(name), Title: name, Kind: k, Status: st, Labels: labels,
+		Description: "Purpose: x\n  Oracle: go test ./...\nFiles: x"})
 }
 func (p *plan) edge(from, to string, t model.DepType) {
 	p.edges = append(p.edges, model.Edge{From: id(from), To: model.Ref{ID: id(to)}, Type: t})
@@ -112,6 +113,10 @@ func TestEachMutantIsCaught(t *testing.T) {
 		"status-order verified needs open": {func(p *plan) { p.set("p-t1", func(b *model.Bead) { b.Status = model.Open }) }, []string{"status-order"}},
 		"stale-owner":                      {func(p *plan) { p.set("p-t0a", func(b *model.Bead) { b.Assignee = "worker" }) }, []string{"stale-owner"}},
 		"orphan":                           {func(p *plan) { p.bead("p-x", model.Task, model.Open); p.need("p-t2", "p-x") }, []string{"orphan"}},
+		"no-oracle no description":         {func(p *plan) { p.set("p-t2", func(b *model.Bead) { b.Description = "" }) }, []string{"no-oracle"}},
+		"no-oracle blank line":             {func(p *plan) { p.set("p-r2", func(b *model.Bead) { b.Description = "Oracle:  \nPurpose: x" }) }, []string{"no-oracle"}},
+		"no-oracle mid-line":               {func(p *plan) { p.set("p-g2", func(b *model.Bead) { b.Description = "see Oracle: x" }) }, []string{"no-oracle"}},
+		"verified needs oracle":            {func(p *plan) { p.set("p-g1", func(b *model.Bead) { b.Description = "" }) }, []string{"no-oracle"}},
 	} {
 		p := clean()
 		tc.mutate(p)
@@ -138,6 +143,20 @@ func TestNestedRings(t *testing.T) {
 	p.need("p-ga", "p-gb")
 	if got := kinds(Audit(p.beads, p.edges)); !slices.Equal(got, []string{"backward", "cycle"}) {
 		t.Fatalf("nested backward: %v", got)
+	}
+}
+
+// Closed and deferred beads need no oracle: done work and parked work.
+func TestOracleOnlyOnLiveWork(t *testing.T) {
+	p := clean()
+	for _, n := range []string{"p-t0a", "p-g0"} {
+		p.set(n, func(b *model.Bead) { b.Description = "" })
+	}
+	p.bead("p-g2d", model.Epic, model.Deferred)
+	p.child("p-g2d", "p-r2")
+	p.set("p-g2d", func(b *model.Bead) { b.Description = "" })
+	if ps := Audit(p.beads, p.edges); len(ps) != 0 {
+		t.Fatalf("closed or deferred without oracle: %+v", ps)
 	}
 }
 

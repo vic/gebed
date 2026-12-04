@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strings"
 
 	"gebed/internal/model"
 )
@@ -24,6 +25,7 @@ var (
 	StatusOrder = Kind{"status-order"}
 	StaleOwner  = Kind{"stale-owner"}
 	Orphan      = Kind{"orphan"}
+	NoOracle    = Kind{"no-oracle"}
 )
 
 func (k Kind) String() string { return k.s }
@@ -32,6 +34,8 @@ func (k Kind) String() string { return k.s }
 const (
 	RingLabel     = "ring"
 	VerifiedLabel = "stage:verified"
+	// OracleLine starts the description line that names the check of a bead.
+	OracleLine = "Oracle:"
 )
 
 // Problem is one broken rule. Beads names the beads involved, in the order the
@@ -201,6 +205,16 @@ func (g graph) cycles() [][]string {
 	return out
 }
 
+// hasOracle reports whether a line of d starts with OracleLine and names a check.
+func hasOracle(d string) bool {
+	for l := range strings.Lines(d) {
+		if s, ok := strings.CutPrefix(strings.TrimSpace(l), OracleLine); ok && strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // Audit returns every structural problem of the plan, sorted by kind and beads.
 // Cross-repo edges are not checked: their far end belongs to another repo.
 func Audit(bs []model.Bead, es []model.Edge) []Problem {
@@ -261,6 +275,9 @@ func Audit(bs []model.Bead, es []model.Edge) []Problem {
 		if len(ra) > 0 && b.Kind == model.Epic && len(g.children[a]) == 0 &&
 			!g.closed(a) && b.Status != model.Deferred {
 			add(Unrefined, fmt.Sprintf("%s is an open epic with no children", a), a)
+		}
+		if !g.closed(a) && b.Status != model.Deferred && !hasOracle(b.Description) {
+			add(NoOracle, fmt.Sprintf("%s is not done and its description has no %s line", a, OracleLine), a)
 		}
 	}
 	slices.SortStableFunc(ps, func(x, y Problem) int {

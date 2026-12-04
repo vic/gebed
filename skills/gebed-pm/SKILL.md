@@ -207,6 +207,7 @@ Call `gebed_audit` after you create the plan and after every change to it: a new
 | `status-order` | A state rule above is broken | Fix the state or the need |
 | `stale-owner` | A verified or closed bead keeps an assignee | Remove the assignee |
 | `orphan` | A bead in a ringed plan that is in no ring | Make it the child of a goal or ring |
+| `no-oracle` | A bead that is not closed or deferred has no line that starts with `Oracle:` and names a check | Design its check and add the `Oracle:` line (see Design first) |
 
 Fix `ring-skip` and `redundant` in turns until neither changes: funnelling a skip can make a direct need redundant.
 

@@ -76,7 +76,7 @@ var tools = []tool{
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/discussions", nil} }},
 	{"gebed_edges", "List the dependency edges of a repo, cross-repo links included.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/edges", nil} }},
-	{"gebed_audit", "Audit the ring plan of a repo: cycles, redundant needs, ring skips, backward needs, unrefined epics, status order, stale owners and orphans. An empty list means clean. Run it after every plan change.", []prop{repo},
+	{"gebed_audit", "Audit the ring plan of a repo: cycles, redundant needs, ring skips, backward needs, unrefined epics, status order, stale owners, orphans, and beads not done without an `Oracle:` line. An empty list means clean. Run it after every plan change.", []prop{repo},
 		func(a args) call { return call{"GET", "/api/repos/" + esc(a.s("repo")) + "/audit", nil} }},
 	{"gebed_unblock", "What gates the open work of a repo: every open bead that waits on, or holds up, another open bead (deferred ones left out), with step (how many open beads must close before it; 0 = it needs nothing open) and frees (how many open beads wait on it, directly or through others). Gates come most freeing first per step; critical is one longest chain. A task also waits on what its epics need, and a need on an epic waits on the open tasks inside it. With id, only that bead and what it waits on: what unlocks it.",
 		[]prop{repo, {"id", "string", "Optional bead id: answer only what unlocks this bead.", false}},
