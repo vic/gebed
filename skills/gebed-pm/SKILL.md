@@ -107,6 +107,47 @@ Rules:
 - Before you plan, read `gebed_metrics` and `gebed_unblock`. Before you hand out work, read `gebed_unblock` and the ready beads. After every plan change, run `gebed_audit`.
 - Every view of the web UI has an MCP tool that reads its data. A test in gebed fails when a view has no tool.
 
+## Design first, then experiment
+
+No code before design, and no design kept without an experiment that measured it. The bead holds both.
+
+### Design in the bead
+
+Write three lines in the description of every bead before work starts, in this order:
+
+- `Purpose:` the measurable state that proves the work is done, for whom, and what is out of scope.
+- `Oracle:` the check that judges the result: a test, a benchmark or a command, with its expected output. Also name a negative control: a broken input or a mutant that the check must reject. A check that passes on broken code proves nothing.
+- `Files:` the files that the work may change. Everything else is read-only, including the oracle and the benchmark.
+
+Choose the parts of the solution last, and as few as the oracle needs. A bead without `Purpose:` or `Oracle:` is not ready: do not start it and do not hand it out.
+
+### Size the lever before you build
+
+For a performance change, a bug or a design bet, measure before you write production code:
+
+1. Shrink the problem to a case that runs in less than 1 second and still shows the problem.
+2. Make a twin that differs in one variable: one passes, one fails. The difference points at the cause.
+3. Count what the suspect layer receives (calls, allocations, rows) before you guess why it is slow or wrong.
+4. Put a throwaway stub at the suspect place, measure the whole workload, then remove the stub so the file is byte-identical. If the gain is under the bar set in `Purpose:`, the idea is dead: report `failure` and write no code.
+
+After two failed tries of one approach, stop. Measure again from the start or ask the orchestrator in a comment.
+
+### The experiment loop
+
+Work that has one metric (speed, memory, size, a score) runs as a loop:
+
+1. Set the metric, its direction (lower or higher is better) and a time budget per run before the first run. Never change them during the loop.
+2. Run the code as it is first. That run is the baseline.
+3. Make one change inside `Files:`, commit it, run the oracle, read the metric.
+4. Better: keep the commit. Equal or worse: revert it. Over the time budget or crashed: kill it, revert, and count it as a failure.
+5. Report every run with `gebed_report`: `outcome` `success` for a kept change and `failure` for a reverted one or a crash; in `findings`, the metric before and after and the change in one line. The reports on the bead are the experiment log.
+6. Prefer less code. An equal result with less code is a win: keep it. A small gain that adds much code is a loss: revert it.
+7. Inside the agreed loop, do not stop to ask if you should go on. Stop when the budget of the bead is spent, the `Purpose:` state is reached, or the user stops you.
+
+### Fix the goal, not the steps
+
+The plan fixes what must hold: purpose, oracle, files, metric, budget and the record in gebed. The worker chooses how. A strong model does better when it decides its own steps. A small model does better with exact steps. Write the brief for the model that runs it: a goal and an oracle for a strong model, a numbered checklist with a check after each step for a small model.
+
 ## Epics
 
 An epic is a bead of kind `epic`. A bead belongs to it when it has a `parent-child` dependency on it: `gebed_add_dep` with `type` `parent-child` and `on` the epic. gebed shows the epic as a tag on every child and draws epic views from it. To move a bead to another epic, `gebed_remove_dep` the old one and add the new one.
@@ -197,7 +238,7 @@ Never start a bead on top of work that is not merged and closed. Never merge wor
 
 ### Verify like the V-model
 
-Each planning level has a check: a ring has an end-to-end acceptance test, a goal has contract and integration tests, a task has unit and invariant tests. A goal is verified only when:
+Each planning level has a check: a ring has an end-to-end acceptance test, a goal has contract and integration tests, a task has unit and invariant tests. Design the check together with the level, before code: when you create a ring, goal or task, its `Oracle:` line names the check of that level (see Design first). A level without its check is not planned. A goal is verified only when:
 
 - Its tests cover normal paths, limits, bad input, error and recovery paths, and state invariants, and each defect that was fixed has a regression test.
 - Coverage is near 100% in every module it touches.
@@ -208,7 +249,7 @@ Each layer can be O(1), O(n) or O(n log n), but not worse. O(n log n) layers on 
 
 ### Cross-review behind the frontier (off the DAG)
 
-Before the first wave, ask the user if they want to run the [`cross-review`](https://github.com/lukehutch/skills/blob/main/cross-review.md) skill on the sealed work. Give them that URL, so that they can read or install the skill. Models from different families miss different defects, so a second family finds problems that the author's own checks did not find.
+Before the first wave, ask the user if they want a cross-review of the sealed work by a model of another family that your harness can run. Models from different families miss different defects, so a second family finds problems that the author's own checks did not find. The reviewer gets the closed beads, their `Purpose:` and `Oracle:` lines, the code and the reports, and nothing else.
 
 - Keep the review off the DAG. Never add a review bead that blocks a plan bead. When a ring or wave is closed, the next ring starts at once, and the review checks the closed work at the same time, one step behind.
 - Track reviews in their own epic, for example `Cross-review`, outside every ring and without the `ring` label. Add one child bead for each review round. Give it no `blocks` dependency on plan beads, so `gebed_audit` stays clean. In its description, name the closed beads that it reviews.
@@ -242,7 +283,7 @@ Without the hooks (another harness, or the plugin is not installed), the agent m
 ## Workflow
 
 1. **Survey.** Call `gebed_list_repos`, then `gebed_list_beads` and `gebed_links`. A link whose end has `found: false` is dangling: fix it or say so.
-2. **Plan.** Create one bead per unit of work, in the repo that owns the code. Link the units with `gebed_add_dep`, across repos when one needs the other. Keep each bead small enough for one session.
+2. **Plan.** Create one bead per unit of work, in the repo that owns the code, with its `Purpose:`, `Oracle:` and `Files:` lines (see Design first). Link the units with `gebed_add_dep`, across repos when one needs the other. Keep each bead small enough for one session.
 3. **Ask.** Put the question in `gebed_comment` and mention the implementer with `@name`. gebed sends the mention to that live session. The answer lists `delivered` for each name. `delivered: false` means no live session has that name: do not guess another one, tell the user.
 4. **Track.** Call `gebed_comments` again later. The implementer's reply appears there.
 5. **Land.** When the owner reports a result, ask for the evidence in the discussion. Check it. Only then call `gebed_set_status` or `gebed_close` with a reason that cites the evidence.
